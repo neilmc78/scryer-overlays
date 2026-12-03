@@ -555,6 +555,9 @@ pub struct DashboardActivityStatsPayload {
 #[derive(SimpleObject, Clone)]
 /// Filesystem usage of the volume backing one library root folder.
 pub struct StorageRootUsagePayload {
+    /// The root folder's id, used to attribute `libraryBytes`; not exposed.
+    #[graphql(skip)]
+    pub root_id: String,
     /// Configured root-folder path as stored on the library.
     pub path: String,
     /// ID of the library that owns this root folder.
@@ -568,8 +571,10 @@ pub struct StorageRootUsagePayload {
     /// Total bytes on the backing filesystem; null when it cannot be inspected.
     pub total_bytes: Option<Long>,
     /// Bytes of the tracked media files of the library that owns this root
-    /// folder, across all of its root folders: the managed bytes its catalog
-    /// reports. Read from the catalog, not the filesystem, and only when
+    /// folder whose titles live in this root folder, counted as its catalog
+    /// counts managed bytes, so a library's roots add up to that total. A
+    /// library with one root folder also counts its titles that record no
+    /// root folder. Read from the catalog, not the filesystem, and only when
     /// selected.
     pub library_bytes: Option<Long>,
 }
