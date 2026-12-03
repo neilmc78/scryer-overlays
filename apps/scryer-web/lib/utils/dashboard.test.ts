@@ -10,6 +10,8 @@ import {
   formatTerabytes,
   groupStorageRootsByLibrary,
   isBreakingVersionChange,
+  storageLibraryBytes,
+  storageTileUsedBytes,
   isProviderCoolingDown,
   isProviderErroring,
   summarizeIndexerHealth,
@@ -297,4 +299,38 @@ test("equally healthy providers sort by usage then name", () => {
     [...rows].sort(compareProviderRows).map((row) => row.name),
     ["Zulu", "Alpha", "Beta"],
   );
+});
+
+test("each root shows its own size in place of the volume's used figure", () => {
+  assert.deepEqual(
+    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: 2_030 }),
+    { usedBytes: 2_030, isLibrarySize: true },
+  );
+  assert.deepEqual(
+    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: 0 }),
+    { usedBytes: 0, isLibrarySize: true },
+  );
+});
+
+test("a library's size is the sum of its roots' sizes", () => {
+  assert.equal(
+    storageLibraryBytes([{ libraryBytes: 1_980 }, { libraryBytes: 50 }]),
+    2_030,
+  );
+  assert.equal(
+    storageLibraryBytes([{ libraryBytes: 50 }, { libraryBytes: null }]),
+    50,
+  );
+  assert.equal(storageLibraryBytes([{ libraryBytes: null }, {}]), null);
+});
+
+test("an unreported library size keeps the volume's used figure", () => {
+  assert.deepEqual(
+    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: null }),
+    { usedBytes: 6_200, isLibrarySize: false },
+  );
+  assert.deepEqual(storageTileUsedBytes({ usedBytes: null }), {
+    usedBytes: null,
+    isLibrarySize: false,
+  });
 });

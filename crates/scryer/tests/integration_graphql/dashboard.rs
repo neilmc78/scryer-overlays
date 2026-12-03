@@ -22,7 +22,7 @@ const DEFAULT_DASHBOARD_ACTIVITY_STATS_QUERY: &str = r#"
 
 const STORAGE_ROOTS_QUERY: &str = r#"
 query StorageRoots {
-  storageRoots { path libraryId libraryName facet usedBytes totalBytes libraryBytes }
+  storageRoots { path libraryId libraryName facet usedBytes totalBytes }
 }
 "#;
 
@@ -228,6 +228,7 @@ fn imported_payload(title_name: &str) -> DomainEventPayload {
         episode_ids: vec![],
         size_bytes: Some(IMPORTED_SIZE_BYTES),
         upgrade: false,
+        file_placements: Vec::new(),
     })
 }
 
@@ -258,6 +259,7 @@ fn import_rejected_payload(
         reason: Some("fixture rejection".to_string()),
         skip_reason: None,
         episode_ids: vec![],
+        reason_code: None,
     })
 }
 
@@ -567,39 +569,7 @@ async fn graphql_storage_roots_returns_one_row_per_library_root() {
         assert_eq!(row["libraryId"], series_library_id.as_str());
         assert_eq!(row["libraryName"], "Dashboard Storage Series");
         assert_eq!(row["facet"], "SERIES");
-        assert!(
-            row["libraryBytes"].is_i64(),
-            "every root reports its own size: {row}"
-        );
     }
-
-    // Each library's roots add up to the size its catalogue page shows, not
-    // to the volume's shared used figure.
-    let catalog_bytes = async |library_id: &str| {
-        let catalog = gql(
-            &ctx,
-            r#"query($libraryIds: [ID!]) { titles(libraryIds: $libraryIds) { managedBytes } }"#,
-            json!({ "libraryIds": [library_id] }),
-        )
-        .await;
-        assert_no_errors(&catalog);
-        catalog["data"]["titles"]["managedBytes"]
-            .as_i64()
-            .expect("managedBytes")
-    };
-    assert_eq!(
-        movie_rows[0]["libraryBytes"].as_i64(),
-        Some(catalog_bytes(&movie_library_id).await),
-        "a one-root library shows its catalogue total: {body}"
-    );
-    assert_eq!(
-        series_rows
-            .iter()
-            .map(|row| row["libraryBytes"].as_i64().unwrap_or_default())
-            .sum::<i64>(),
-        catalog_bytes(&series_library_id).await,
-        "a library's roots add up to its catalogue total: {body}"
-    );
 
     #[cfg(unix)]
     {
@@ -683,6 +653,165 @@ async fn graphql_storage_roots_omits_libraries_the_caller_cannot_manage() {
     assert!(
         storage_root_rows_for_path(&body, &denied_path).is_empty(),
         "hidden library roots must not leak: {body}"
+    );
+}
+
+/// A one-root library's root carries the library's own size: the managed
+/// bytes its catalog reports, and zero for a library that tracks no file.
+#[tokio::test]
+async fn graphql_storage_roots_report_each_library_size_from_its_catalog() {
+    let ctx = TestContext::new().await;
+    let sized_root = tempfile::tempdir().expect("sized storage root tempdir");
+    let empty_root = tempfile::tempdir().expect("empty storage root tempdir");
+    let sized_path = sized_root.path().to_string_lossy().to_string();
+    let empty_path = empty_root.path().to_string_lossy().to_string();
+    let sized_library =
+        create_dashboard_library(&ctx, "MOVIE", "Dashboard Sized Library", &sized_path).await;
+    create_dashboard_library(&ctx, "MOVIE", "Dashboard Empty Library", &empty_path).await;
+    let sized_library_id = dashboard_library_id(&sized_library);
+    let sized_root_id = sized_library["roots"][0]["id"]
+        .as_str()
+        .expect("sized root id")
+        .to_string();
+
+    for (index, size_bytes) in [(1, 1_500_i64), (2, 2_500_i64)] {
+        let title_id = add_dashboard_title(
+            &ctx,
+            &format!("Lantern Size {index}"),
+            &format!("98810{index}"),
+            &sized_library_id,
+            &sized_root_id,
+        )
+        .await;
+        let file_path = sized_root
+            .path()
+            .join(format!("Lantern.Size.{index}.mkv"))
+            .to_string_lossy()
+            .to_string();
+        seed_title_size_sort_fixture(
+            &ctx,
+            &title_id,
+            &format!("lantern-size-{index}"),
+            &file_path,
+            size_bytes,
+        )
+        .await;
+    }
+
+    let body = gql(
+        &ctx,
+        r#"query($libraryIds: [ID!]) {
+            storageRoots { path libraryId libraryBytes usedBytes totalBytes }
+            titles(facet: MOVIE, libraryIds: $libraryIds) { managedBytes }
+        }"#,
+        json!({ "libraryIds": [sized_library_id] }),
+    )
+    .await;
+    assert_no_errors(&body);
+    let sized_rows = storage_root_rows_for_path(&body, &sized_path);
+    assert_eq!(sized_rows.len(), 1, "{body}");
+    assert_eq!(sized_rows[0]["libraryBytes"], json!(4_000));
+    assert_eq!(
+        sized_rows[0]["libraryBytes"], body["data"]["titles"]["managedBytes"],
+        "the dashboard and the catalog agree: {body}"
+    );
+    let empty_rows = storage_root_rows_for_path(&body, &empty_path);
+    assert_eq!(empty_rows.len(), 1, "{body}");
+    assert_eq!(empty_rows[0]["libraryBytes"], json!(0));
+}
+
+/// A library over two roots reports each root's own share: the titles
+/// recorded under each root, so the two tiles differ and add up to the
+/// managed bytes the library's catalog reports.
+#[tokio::test]
+async fn graphql_storage_roots_split_a_library_between_its_roots() {
+    let ctx = TestContext::new().await;
+    let main_root = tempfile::tempdir().expect("main storage root tempdir");
+    let extra_root = tempfile::tempdir().expect("extra storage root tempdir");
+    let main_path = main_root.path().to_string_lossy().to_string();
+    let extra_path = extra_root.path().to_string_lossy().to_string();
+    let body = gql(
+        &ctx,
+        r#"mutation($input: CreateLibraryInput!) {
+            createLibrary(input: $input) { id roots { id path isDefault } }
+        }"#,
+        json!({
+            "input": {
+                "facet": "MOVIE",
+                "name": "Dashboard Split Movies",
+                "roots": [
+                    { "path": main_path, "isDefault": true },
+                    { "path": extra_path, "isDefault": false }
+                ]
+            }
+        }),
+    )
+    .await;
+    assert_no_errors(&body);
+    let library = &body["data"]["createLibrary"];
+    let library_id = dashboard_library_id(library);
+    let root_id = |path: &str| {
+        library["roots"]
+            .as_array()
+            .expect("roots")
+            .iter()
+            .find(|root| root["path"].as_str() == Some(path))
+            .and_then(|root| root["id"].as_str())
+            .expect("root id")
+            .to_string()
+    };
+
+    for (index, (root_path, root_dir, size_bytes)) in [
+        (&main_path, &main_root, 3_000_i64),
+        (&main_path, &main_root, 1_000_i64),
+        (&extra_path, &extra_root, 500_i64),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let title_id = add_dashboard_title(
+            &ctx,
+            &format!("Harbour Split {index}"),
+            &format!("98820{index}"),
+            &library_id,
+            &root_id(root_path),
+        )
+        .await;
+        let file_path = root_dir
+            .path()
+            .join(format!("Harbour.Split.{index}.mkv"))
+            .to_string_lossy()
+            .to_string();
+        seed_title_size_sort_fixture(
+            &ctx,
+            &title_id,
+            &format!("harbour-split-{index}"),
+            &file_path,
+            size_bytes,
+        )
+        .await;
+    }
+
+    let body = gql(
+        &ctx,
+        r#"query($libraryIds: [ID!]) {
+            storageRoots { path libraryId libraryBytes }
+            titles(facet: MOVIE, libraryIds: $libraryIds) { managedBytes }
+        }"#,
+        json!({ "libraryIds": [library_id] }),
+    )
+    .await;
+    assert_no_errors(&body);
+    let main_rows = storage_root_rows_for_path(&body, &main_path);
+    let extra_rows = storage_root_rows_for_path(&body, &extra_path);
+    assert_eq!(main_rows.len(), 1, "{body}");
+    assert_eq!(extra_rows.len(), 1, "{body}");
+    assert_eq!(main_rows[0]["libraryBytes"], json!(4_000));
+    assert_eq!(extra_rows[0]["libraryBytes"], json!(500));
+    assert_eq!(
+        json!(4_500),
+        body["data"]["titles"]["managedBytes"],
+        "the roots add up to the catalog's total: {body}"
     );
 }
 
