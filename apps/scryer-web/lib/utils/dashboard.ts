@@ -224,6 +224,31 @@ export function storageTileUsedBytes(root: {
 }
 
 /**
+ * A storage tile's two percentages. `ringPercent` is the root's own share of
+ * the drive and fills the ring and its label, since every library on the
+ * same drive would otherwise show the same figure; `volumePercent` is how
+ * full the drive is and sets the warning colour and tag. Both are `null`
+ * when the drive cannot be inspected.
+ */
+export function storageTilePercents(root: {
+  usedBytes: number | null;
+  totalBytes: number | null;
+  libraryBytes?: number | null;
+}): { ringPercent: number | null; volumePercent: number | null } {
+  const volumePercent = usagePercent(root.usedBytes, root.totalBytes);
+  if (volumePercent === null) {
+    return { ringPercent: null, volumePercent: null };
+  }
+  return {
+    ringPercent: usagePercent(
+      storageTileUsedBytes(root).usedBytes,
+      root.totalBytes,
+    ),
+    volumePercent,
+  };
+}
+
+/**
  * A library's own size: the sum of its roots' sizes, which add up to its
  * catalog's managed bytes. `null` when no root reported one.
  */
