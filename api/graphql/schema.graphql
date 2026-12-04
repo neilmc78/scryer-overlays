@@ -27472,7 +27472,7 @@ type QueryRoot {
 		permission: LibraryPermissionValue
 	): [LibraryPayload!]!
 	"""
-	List root folders of libraries the caller has management access to, with the disk usage of each backing filesystem and, when selected, each owning library's own size; refuses callers with no such library.
+	List root folders of libraries the caller has management access to, with the disk usage of each backing filesystem and, when selected, the owning library's own size in each root folder; refuses callers with no such library.
 	"""
 	storageRoots: [StorageRootUsagePayload!]!
 	"""
@@ -34112,8 +34112,10 @@ type StorageRootUsagePayload {
 	totalBytes: Long
 	"""
 	Bytes of the tracked media files of the library that owns this root
-	folder, across all of its root folders: the managed bytes its catalog
-	reports. Read from the catalog, not the filesystem, and only when
+	folder whose titles live in this root folder, counted as its catalog
+	counts managed bytes, so a library's roots add up to that total. A
+	library with one root folder also counts its titles that record no
+	root folder. Read from the catalog, not the filesystem, and only when
 	selected.
 	"""
 	libraryBytes: Long

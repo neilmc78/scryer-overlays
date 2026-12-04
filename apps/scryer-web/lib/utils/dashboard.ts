@@ -205,17 +205,15 @@ export type StorageRootUsage = {
 };
 
 /**
- * The used figure a root's tile shows. A library on a single root shows its
- * own size there; a library over several roots keeps the volume's used
- * figure, since its size cannot be split between them. The ring and its
- * warning tone always follow how full the volume is.
+ * The used figure a root's tile shows: the library's own size in that root
+ * when the server reported it, otherwise the volume's used figure. The ring
+ * and its warning tone always follow how full the volume is.
  */
-export function storageTileUsedBytes(
-  root: { usedBytes: number | null; libraryBytes?: number | null },
-  libraryRootCount: number,
-): { usedBytes: number | null; isLibrarySize: boolean } {
+export function storageTileUsedBytes(root: {
+  usedBytes: number | null;
+  libraryBytes?: number | null;
+}): { usedBytes: number | null; isLibrarySize: boolean } {
   if (
-    libraryRootCount === 1 &&
     typeof root.libraryBytes === "number" &&
     Number.isFinite(root.libraryBytes) &&
     root.libraryBytes >= 0
@@ -223,6 +221,26 @@ export function storageTileUsedBytes(
     return { usedBytes: root.libraryBytes, isLibrarySize: true };
   }
   return { usedBytes: root.usedBytes, isLibrarySize: false };
+}
+
+/**
+ * A library's own size: the sum of its roots' sizes, which add up to its
+ * catalog's managed bytes. `null` when no root reported one.
+ */
+export function storageLibraryBytes(
+  roots: readonly { libraryBytes?: number | null }[],
+): number | null {
+  let total: number | null = null;
+  for (const root of roots) {
+    if (
+      typeof root.libraryBytes === "number" &&
+      Number.isFinite(root.libraryBytes) &&
+      root.libraryBytes >= 0
+    ) {
+      total = (total ?? 0) + root.libraryBytes;
+    }
+  }
+  return total;
 }
 
 export type StorageLibraryGroup<T extends StorageRootUsage = StorageRootUsage> =
