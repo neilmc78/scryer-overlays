@@ -81,6 +81,8 @@ import {
   formatStorageSize,
   formatTerabytes,
   groupStorageRootsByLibrary,
+  storageLibraryBytes,
+  storageTilePercents,
   storageTileUsedBytes,
   isProviderCoolingDown,
   isProviderErroring,
@@ -1667,14 +1669,13 @@ export function StoragePanel({
             >
               <h3 className="flex min-w-0 items-baseline gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--scry-muted2)]">
                 <span className="min-w-0 truncate">{group.libraryName}</span>
-                <StorageLibrarySize root={group.roots[0]} />
+                <StorageLibrarySize roots={group.roots} />
               </h3>
               <div className="flex flex-wrap gap-2">
                 {group.roots.map((root) => (
                   <StorageRootTile
                     key={`${group.libraryId}:${root.path}`}
                     libraryName={group.libraryName}
-                    libraryRootCount={group.roots.length}
                     root={root}
                     compact={false}
                   />
@@ -1690,7 +1691,6 @@ export function StoragePanel({
               <StorageRootTile
                 key={`${group.libraryId}:${root.path}`}
                 libraryName={group.libraryName}
-                libraryRootCount={group.roots.length}
                 root={root}
                 compact={tier === "compact"}
               />
@@ -1704,12 +1704,12 @@ export function StoragePanel({
 
 /** A library's own size beside its heading, when the server reported it. */
 function StorageLibrarySize({
-  root,
+  roots,
 }: {
-  root: DashboardStorageRoot | undefined;
+  roots: readonly DashboardStorageRoot[];
 }) {
   const t = useTranslate();
-  const size = formatStorageSize(root?.libraryBytes);
+  const size = formatStorageSize(storageLibraryBytes(roots));
   if (!size) {
     return null;
   }
@@ -1724,24 +1724,24 @@ function StorageLibrarySize({
 
 function StorageRootTile({
   libraryName,
-  libraryRootCount,
   root,
   compact,
 }: {
   libraryName: string;
-  /** Roots the owning library has; a single-root library shows its own size. */
-  libraryRootCount: number;
   root: DashboardStorageRoot;
   /** Path and percentage only, for a panel squeezed to its minimum. */
   compact: boolean;
 }) {
   const t = useTranslate();
-  const percent = usagePercent(root.usedBytes, root.totalBytes);
-  const { tone, tag } = usageTone(percent ?? 0);
+  // The drive's fullness drives the warning colour and tag; the ring and its
+  // percentage show this root's own share, since every library on the same
+  // drive would otherwise show the same figure.
+  const { ringPercent: percent, volumePercent } = storageTilePercents(root);
+  const { tone, tag } = usageTone(volumePercent ?? 0);
   const toneStyle = usageToneStyle(tone);
   const tagTone = percent === null ? null : usageTagBadgeTone(tag);
   const tagKey = percent === null ? null : usageTagLabelKey(tag);
-  const shownUsed = storageTileUsedBytes(root, libraryRootCount);
+  const shownUsed = storageTileUsedBytes(root);
   const usedTb = formatTerabytes(shownUsed.usedBytes);
   const totalTb = formatTerabytes(root.totalBytes);
   const usageHint = shownUsed.isLibrarySize

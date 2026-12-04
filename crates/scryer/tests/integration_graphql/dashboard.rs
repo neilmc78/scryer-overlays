@@ -656,9 +656,8 @@ async fn graphql_storage_roots_omits_libraries_the_caller_cannot_manage() {
     );
 }
 
-/// Each root carries its library's own size: the managed bytes the library's
-/// catalog reports, the same on every root of that library, and zero for a
-/// library that tracks no file.
+/// A one-root library's root carries the library's own size: the managed
+/// bytes its catalog reports, and zero for a library that tracks no file.
 #[tokio::test]
 async fn graphql_storage_roots_report_each_library_size_from_its_catalog() {
     let ctx = TestContext::new().await;
@@ -719,6 +718,101 @@ async fn graphql_storage_roots_report_each_library_size_from_its_catalog() {
     let empty_rows = storage_root_rows_for_path(&body, &empty_path);
     assert_eq!(empty_rows.len(), 1, "{body}");
     assert_eq!(empty_rows[0]["libraryBytes"], json!(0));
+}
+
+/// A library over two roots reports each root's own share: the titles
+/// recorded under each root, so the two tiles differ and add up to the
+/// managed bytes the library's catalog reports.
+#[tokio::test]
+async fn graphql_storage_roots_split_a_library_between_its_roots() {
+    let ctx = TestContext::new().await;
+    let main_root = tempfile::tempdir().expect("main storage root tempdir");
+    let extra_root = tempfile::tempdir().expect("extra storage root tempdir");
+    let main_path = main_root.path().to_string_lossy().to_string();
+    let extra_path = extra_root.path().to_string_lossy().to_string();
+    let body = gql(
+        &ctx,
+        r#"mutation($input: CreateLibraryInput!) {
+            createLibrary(input: $input) { id roots { id path isDefault } }
+        }"#,
+        json!({
+            "input": {
+                "facet": "MOVIE",
+                "name": "Dashboard Split Movies",
+                "roots": [
+                    { "path": main_path, "isDefault": true },
+                    { "path": extra_path, "isDefault": false }
+                ]
+            }
+        }),
+    )
+    .await;
+    assert_no_errors(&body);
+    let library = &body["data"]["createLibrary"];
+    let library_id = dashboard_library_id(library);
+    let root_id = |path: &str| {
+        library["roots"]
+            .as_array()
+            .expect("roots")
+            .iter()
+            .find(|root| root["path"].as_str() == Some(path))
+            .and_then(|root| root["id"].as_str())
+            .expect("root id")
+            .to_string()
+    };
+
+    for (index, (root_path, root_dir, size_bytes)) in [
+        (&main_path, &main_root, 3_000_i64),
+        (&main_path, &main_root, 1_000_i64),
+        (&extra_path, &extra_root, 500_i64),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let title_id = add_dashboard_title(
+            &ctx,
+            &format!("Harbour Split {index}"),
+            &format!("98820{index}"),
+            &library_id,
+            &root_id(root_path),
+        )
+        .await;
+        let file_path = root_dir
+            .path()
+            .join(format!("Harbour.Split.{index}.mkv"))
+            .to_string_lossy()
+            .to_string();
+        seed_title_size_sort_fixture(
+            &ctx,
+            &title_id,
+            &format!("harbour-split-{index}"),
+            &file_path,
+            size_bytes,
+        )
+        .await;
+    }
+
+    let body = gql(
+        &ctx,
+        r#"query($libraryIds: [ID!]) {
+            storageRoots { path libraryId libraryBytes }
+            titles(facet: MOVIE, libraryIds: $libraryIds) { managedBytes }
+        }"#,
+        json!({ "libraryIds": [library_id] }),
+    )
+    .await;
+    assert_no_errors(&body);
+    let main_rows = storage_root_rows_for_path(&body, &main_path);
+    let extra_rows = storage_root_rows_for_path(&body, &extra_path);
+    assert_eq!(main_rows.len(), 1, "{body}");
+    assert_eq!(extra_rows.len(), 1, "{body}");
+    assert_eq!(main_rows[0]["libraryBytes"], json!(4_000));
+    assert_eq!(extra_rows[0]["libraryBytes"], json!(500));
+    assert_eq!(
+        json!(4_500),
+        body["data"]["titles"]["managedBytes"],
+        "the roots add up to the catalog's total: {body}"
+    );
 }
 
 // ---------------------------------------------------------------------------

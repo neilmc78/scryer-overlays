@@ -517,6 +517,7 @@ pub fn from_dashboard_activity_stats(
 
 pub fn from_storage_root_usage(usage: StorageRootUsage) -> StorageRootUsagePayload {
     StorageRootUsagePayload {
+        root_id: usage.root_id,
         path: usage.path,
         library_id: usage.library_id.into(),
         library_name: usage.library_name,

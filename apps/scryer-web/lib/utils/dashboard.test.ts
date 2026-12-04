@@ -10,6 +10,8 @@ import {
   formatTerabytes,
   groupStorageRootsByLibrary,
   isBreakingVersionChange,
+  storageLibraryBytes,
+  storageTilePercents,
   storageTileUsedBytes,
   isProviderCoolingDown,
   isProviderErroring,
@@ -300,31 +302,69 @@ test("equally healthy providers sort by usage then name", () => {
   );
 });
 
-test("a single-root library shows its own size in place of the volume's used figure", () => {
+test("each root shows its own size in place of the volume's used figure", () => {
   assert.deepEqual(
-    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: 2_030 }, 1),
+    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: 2_030 }),
     { usedBytes: 2_030, isLibrarySize: true },
   );
   assert.deepEqual(
-    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: 0 }, 1),
+    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: 0 }),
     { usedBytes: 0, isLibrarySize: true },
   );
 });
 
-test("a library over several roots keeps the volume's used figure", () => {
-  assert.deepEqual(
-    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: 2_030 }, 2),
-    { usedBytes: 6_200, isLibrarySize: false },
+test("a library's size is the sum of its roots' sizes", () => {
+  assert.equal(
+    storageLibraryBytes([{ libraryBytes: 1_980 }, { libraryBytes: 50 }]),
+    2_030,
   );
+  assert.equal(
+    storageLibraryBytes([{ libraryBytes: 50 }, { libraryBytes: null }]),
+    50,
+  );
+  assert.equal(storageLibraryBytes([{ libraryBytes: null }, {}]), null);
 });
 
 test("an unreported library size keeps the volume's used figure", () => {
   assert.deepEqual(
-    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: null }, 1),
+    storageTileUsedBytes({ usedBytes: 6_200, libraryBytes: null }),
     { usedBytes: 6_200, isLibrarySize: false },
   );
-  assert.deepEqual(storageTileUsedBytes({ usedBytes: null }, 1), {
+  assert.deepEqual(storageTileUsedBytes({ usedBytes: null }), {
     usedBytes: null,
     isLibrarySize: false,
   });
+});
+
+test("a tile's ring shows the root's own share while its tone follows the drive", () => {
+  assert.deepEqual(
+    storageTilePercents({
+      usedBytes: 6_800,
+      totalBytes: 19_000,
+      libraryBytes: 1_900,
+    }),
+    { ringPercent: 10, volumePercent: 6_800 / 190 },
+  );
+});
+
+test("a tile without its own size rings the drive's fullness", () => {
+  assert.deepEqual(
+    storageTilePercents({
+      usedBytes: 6_800,
+      totalBytes: 19_000,
+      libraryBytes: null,
+    }),
+    { ringPercent: 6_800 / 190, volumePercent: 6_800 / 190 },
+  );
+});
+
+test("an uninspectable drive leaves both percentages unknown", () => {
+  assert.deepEqual(
+    storageTilePercents({
+      usedBytes: null,
+      totalBytes: null,
+      libraryBytes: 1_900,
+    }),
+    { ringPercent: null, volumePercent: null },
+  );
 });
