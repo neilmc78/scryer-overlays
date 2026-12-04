@@ -11,6 +11,7 @@ import {
   groupStorageRootsByLibrary,
   isBreakingVersionChange,
   storageLibraryBytes,
+  storageTilePercents,
   storageTileUsedBytes,
   isProviderCoolingDown,
   isProviderErroring,
@@ -333,4 +334,37 @@ test("an unreported library size keeps the volume's used figure", () => {
     usedBytes: null,
     isLibrarySize: false,
   });
+});
+
+test("a tile's ring shows the root's own share while its tone follows the drive", () => {
+  assert.deepEqual(
+    storageTilePercents({
+      usedBytes: 6_800,
+      totalBytes: 19_000,
+      libraryBytes: 1_900,
+    }),
+    { ringPercent: 10, volumePercent: 6_800 / 190 },
+  );
+});
+
+test("a tile without its own size rings the drive's fullness", () => {
+  assert.deepEqual(
+    storageTilePercents({
+      usedBytes: 6_800,
+      totalBytes: 19_000,
+      libraryBytes: null,
+    }),
+    { ringPercent: 6_800 / 190, volumePercent: 6_800 / 190 },
+  );
+});
+
+test("an uninspectable drive leaves both percentages unknown", () => {
+  assert.deepEqual(
+    storageTilePercents({
+      usedBytes: null,
+      totalBytes: null,
+      libraryBytes: 1_900,
+    }),
+    { ringPercent: null, volumePercent: null },
+  );
 });

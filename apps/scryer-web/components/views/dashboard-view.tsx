@@ -82,6 +82,7 @@ import {
   formatTerabytes,
   groupStorageRootsByLibrary,
   storageLibraryBytes,
+  storageTilePercents,
   storageTileUsedBytes,
   isProviderCoolingDown,
   isProviderErroring,
@@ -1732,8 +1733,11 @@ function StorageRootTile({
   compact: boolean;
 }) {
   const t = useTranslate();
-  const percent = usagePercent(root.usedBytes, root.totalBytes);
-  const { tone, tag } = usageTone(percent ?? 0);
+  // The drive's fullness drives the warning colour and tag; the ring and its
+  // percentage show this root's own share, since every library on the same
+  // drive would otherwise show the same figure.
+  const { ringPercent: percent, volumePercent } = storageTilePercents(root);
+  const { tone, tag } = usageTone(volumePercent ?? 0);
   const toneStyle = usageToneStyle(tone);
   const tagTone = percent === null ? null : usageTagBadgeTone(tag);
   const tagKey = percent === null ? null : usageTagLabelKey(tag);
