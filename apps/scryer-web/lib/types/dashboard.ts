@@ -58,7 +58,7 @@ export type DashboardStorageRoot = {
   /** Null when the filesystem could not be inspected; never treat as zero. */
   usedBytes: number | null;
   totalBytes: number | null;
-  /** The owning library's own size across all its roots, from the catalog. */
+  /** The owning library's own size in this root, from the catalog; a library's roots add up to its total. */
   libraryBytes: number | null;
 };
 
