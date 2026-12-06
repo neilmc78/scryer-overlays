@@ -62,6 +62,13 @@ const LIBRARY_IGNORED_MEDIA_SUBDIR_NAMES: &[&str] = &[
     "deleted scenes",
     "featurette",
     "featurettes",
+    "bonus",
+    "bonus features",
+    "special features",
+    "extra",
+    "extra features",
+    "making of",
+    "clips",
     "interview",
     "interviews",
     "other",
@@ -667,11 +674,23 @@ impl BoundaryEvidence {
 
     /// The title a name carries. This runs the full release parser.
     fn title_from_name(name: &str) -> Option<String> {
+        Self::title_and_season_from_name(name).0
+    }
+
+    /// The title a name parses to, and the season its episode marker names,
+    /// from one parse.
+    fn title_and_season_from_name(name: &str) -> (Option<String>, Option<u32>) {
         #[cfg(test)]
         BOUNDARY_TITLE_PARSES.with(|count| count.set(count.get() + 1));
-        crate::helpers::parse_usable_release_title(name)
-            .map(|parsed| crate::title_matching::canonical_lookup_key(&parsed.normalized_title))
-            .filter(|title| !title.is_empty())
+        let Some(parsed) = crate::helpers::parse_usable_release_title(name) else {
+            return (None, None);
+        };
+        let title = Some(crate::title_matching::canonical_lookup_key(
+            &parsed.normalized_title,
+        ))
+        .filter(|title| !title.is_empty());
+        let season = parsed.episode.as_ref().and_then(|episode| episode.season);
+        (title, season)
     }
 
     fn from_external_ids(external_ids: &[scryer_domain::ExternalId]) -> Self {
@@ -845,6 +864,9 @@ struct BoundaryFrame {
     local_identity: Option<BoundaryEvidence>,
     matches_folder: bool,
     matches_parent: bool,
+    /// What this folder's episode files say, for folding a story folder into
+    /// the season folder that holds it. Recorded only when names are parsed.
+    story: StoryEvidence,
     child_titles: bool,
     blocked: bool,
     inspection_error: Option<String>,
@@ -852,6 +874,74 @@ struct BoundaryFrame {
     skip_extras: bool,
     deferred_extras: bool,
     extras_pass: bool,
+}
+
+/// The episode files of a folder that may sit inside a season folder, such as
+/// `Season 24/02 Paradise Towers/s24e05 - Paradise Towers - Part 1.mkv`.
+#[derive(Clone, Debug, Default)]
+struct StoryEvidence {
+    /// The one season every episode file names.
+    season: Option<u32>,
+    /// The one series title the files name before their episode marker; `None`
+    /// when every file starts with its marker and so names no series.
+    series: Option<String>,
+    /// A file named no season, or the files disagree on season or series.
+    mixed: bool,
+}
+
+impl StoryEvidence {
+    fn note_file(&mut self, stem: &str, title: Option<&str>, season: Option<u32>) {
+        let leading = leading_season_marker(stem);
+        let Some(season) = leading.or(season) else {
+            self.mixed = true;
+            return;
+        };
+        if self.season.is_some_and(|known| known != season) {
+            self.mixed = true;
+        }
+        self.season = Some(season);
+        if leading.is_none() {
+            match (title, self.series.as_deref()) {
+                (None, _) => self.mixed = true,
+                (Some(title), Some(known)) if known != title => self.mixed = true,
+                (Some(title), _) => self.series = Some(title.to_owned()),
+            }
+        }
+    }
+
+    /// True when every episode file is in `season` and names no series other
+    /// than the one called `series_title`.
+    fn belongs_to(&self, season: u32, series_title: impl FnOnce() -> Option<String>) -> bool {
+        !self.mixed
+            && self.season == Some(season)
+            && self
+                .series
+                .as_ref()
+                .is_none_or(|named| series_title().as_ref() == Some(named))
+    }
+}
+
+/// The season of an `SxxEyy` marker that starts a file name, such as `24` in
+/// `s24e05 - Paradise Towers`. Such a name carries no series title.
+fn leading_season_marker(stem: &str) -> Option<u32> {
+    let bytes = stem.trim_start().as_bytes();
+    if !bytes.first().is_some_and(|b| b.eq_ignore_ascii_case(&b's')) {
+        return None;
+    }
+    let digits = bytes[1..].iter().take_while(|b| b.is_ascii_digit()).count();
+    if digits == 0 || digits > 4 {
+        return None;
+    }
+    let rest = &bytes[1 + digits..];
+    if !rest.first().is_some_and(|b| b.eq_ignore_ascii_case(&b'e'))
+        || !rest.get(1).is_some_and(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    std::str::from_utf8(&bytes[1..1 + digits])
+        .ok()?
+        .parse()
+        .ok()
 }
 
 fn conventional_season(path: &Path) -> bool {
@@ -959,6 +1049,41 @@ impl BoundaryFrame {
             || self.local_identity.as_ref().is_some_and(|identity| {
                 self.evidence.conflicts_with(identity) || folder.conflicts_with(identity)
             })
+    }
+
+    /// A folder inside a season folder that only groups that season's episodes,
+    /// such as one story of a serial: `Season 24/02 Paradise Towers`. Every
+    /// episode file names the season's number, and none names a series other
+    /// than the one the season belongs to. Its own sidecar still makes it a
+    /// title, as for any other folder.
+    fn is_story_folder_of(&self, season: &Self) -> bool {
+        if !season.season
+            || self.season
+            || self.part
+            || !self.evidence.has_media
+            || self.blocked
+            || self.child_titles
+            || self.local_identity.is_some()
+            || self.identity_conflicts()
+            || self.evidence.conflicts_with(&season.evidence)
+        {
+            return false;
+        }
+        let Some(number) = season
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(crate::library::workflow::scan_title_files::recognize_season_folder_name)
+        else {
+            return false;
+        };
+        self.story.belongs_to(number, || {
+            season
+                .path
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|name| BoundaryEvidence::title_from_name(&name.to_string_lossy()))
+        })
     }
 
     fn is_episode_container_of(
@@ -1086,6 +1211,7 @@ impl BoundaryFrame {
             .and_then(|name| BoundaryEvidence::title_from_name(&name.to_string_lossy()));
         let mut matches_folder = false;
         let mut matches_parent = false;
+        let mut story = StoryEvidence::default();
         let mut inspection_error = None;
         // Inspect immediate entries from one listing. Only directories, links
         // and untyped entries are kept for child traversal, so the extras pass
@@ -1136,7 +1262,9 @@ impl BoundaryFrame {
                 let stem = child.file_stem().unwrap_or_default().to_string_lossy();
                 let mut file = BoundaryEvidence::ids_from_name(&stem);
                 if titles {
-                    file.title = BoundaryEvidence::title_from_name(&stem);
+                    let (title, season) = BoundaryEvidence::title_and_season_from_name(&stem);
+                    story.note_file(&stem, title.as_deref(), season);
+                    file.title = title;
                 }
                 file.has_media = true;
                 matches_folder |= file
@@ -1224,6 +1352,7 @@ impl BoundaryFrame {
             local_identity,
             matches_folder,
             matches_parent,
+            story,
             child_titles: false,
             blocked: inspection_error.is_some(),
             inspection_error,
@@ -1345,9 +1474,10 @@ async fn discover_title_folder_boundaries(
                 contains_owner,
                 ..
             } = ownership;
-            let extra = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                LIBRARY_IGNORED_MEDIA_SUBDIR_NAMES.contains(&n.to_ascii_lowercase().as_str())
-            });
+            let extra = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(is_ignored_media_subdir_name);
             if frame.extras_pass && (!extra || owned || contains_owner) {
                 continue;
             }
@@ -1480,7 +1610,10 @@ async fn discover_title_folder_boundaries(
                 parent.evidence.has_media |= frame.evidence.has_media;
                 parent.child_titles |= frame.child_titles;
                 parent.blocked |= frame.blocked;
-            } else if episodic && parent.depth > 0 && frame.is_episode_container_of(parent, None) {
+            } else if episodic
+                && parent.depth > 0
+                && (frame.is_episode_container_of(parent, None) || frame.is_story_folder_of(parent))
+            {
                 parent.skip_extras |= parent.depth > 0 && frame.evidence.has_media;
                 parent.evidence.merge(frame.evidence);
                 parent.child_titles |= frame.child_titles;
@@ -3725,6 +3858,100 @@ mod tests {
         let mut expected = titles.map(|title| root.path().join(title)).to_vec();
         expected.sort();
         assert_eq!(accepted, expected);
+    }
+
+    #[tokio::test]
+    async fn story_folders_inside_a_season_fold_into_the_season() {
+        let root = tempfile::tempdir().unwrap();
+        for relative in [
+            "Show (1963)/Season 01/01 An Unearthly Child/s01e01 - An Unearthly Child - Part 1.mkv",
+            "Show (1963)/Season 01/01 An Unearthly Child/s01e02 - An Unearthly Child - Part 2.mkv",
+            "Show (1963)/Season 24/02 Paradise Towers/s24e05 - Paradise Towers - Part 1.mkv",
+            "Show (1963)/Season 24/03 Delta/Show (1963) - s24e09 - Delta - Part 1.mkv",
+            "Show (1963)/Specials/01 Story/s00e01 - Story.mkv",
+        ] {
+            write_discovery_fixture(root.path(), relative);
+        }
+        let entries =
+            collect_nested_boundaries(root.path(), discovery_policy(MediaFacet::Series)).await;
+        let paths: Vec<_> = entries.iter().map(|entry| entry.path.clone()).collect();
+        assert_eq!(paths, vec![root.path().join("Show (1963)")], "{entries:?}");
+        assert!(entries[0].rejection.is_none(), "{entries:?}");
+    }
+
+    #[tokio::test]
+    async fn story_folders_that_disagree_with_their_season_stay_titles() {
+        let root = tempfile::tempdir().unwrap();
+        for relative in [
+            "Show/Season 24/Wrong Season/s25e01 - Elsewhere.mkv",
+            "Show/Season 1/Other Show/Other.Show.S01E01.mkv",
+            "Show/Season 1/Show.S01E01.mkv",
+        ] {
+            write_discovery_fixture(root.path(), relative);
+        }
+        let entries =
+            collect_nested_boundaries(root.path(), discovery_policy(MediaFacet::Series)).await;
+        for nested in ["Show/Season 24/Wrong Season", "Show/Season 1/Other Show"] {
+            assert!(
+                entries
+                    .iter()
+                    .any(|entry| entry.path == root.path().join(nested)),
+                "{nested} stays its own candidate: {entries:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn bonus_folders_under_seasons_specials_and_stories_are_never_titles() {
+        let root = tempfile::tempdir().unwrap();
+        for relative in [
+            "Show/Season 01/s01e01 - Pilot.mkv",
+            "Show/Season 01/Extras/Interview.mkv",
+            "Show/Season 01/Behind-The-Scenes/Making Of.mkv",
+            "Show/Specials/s00e01 - Special.mkv",
+            "Show/Specials/Bonus Features/Clip.mkv",
+            "Show/Season 02/01 Story/s02e01 - Story - Part 1.mkv",
+            "Show/Season 02/01 Story/Behind The Scenes/Commentary.mkv",
+        ] {
+            write_discovery_fixture(root.path(), relative);
+        }
+        let entries =
+            collect_nested_boundaries(root.path(), discovery_policy(MediaFacet::Series)).await;
+        let paths: Vec<_> = entries.iter().map(|entry| entry.path.clone()).collect();
+        assert_eq!(paths, vec![root.path().join("Show")], "{entries:?}");
+        assert!(entries[0].rejection.is_none(), "{entries:?}");
+    }
+
+    #[test]
+    fn bonus_folder_names_match_in_any_spelling() {
+        for name in [
+            "Extras",
+            "Behind The Scenes",
+            "Behind-The-Scenes",
+            "behind_the_scenes",
+            "Bonus",
+            "Bonus Features",
+            "Special Features",
+            "Extra Features",
+            "Making Of",
+            "Clips",
+            "Deleted Scenes",
+        ] {
+            assert!(is_ignored_media_subdir_name(name), "{name}");
+        }
+        for name in ["Season 01", "Specials", "02 Paradise Towers"] {
+            assert!(!is_ignored_media_subdir_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn leading_season_markers_name_their_season() {
+        assert_eq!(leading_season_marker("s24e05 - Paradise Towers"), Some(24));
+        assert_eq!(leading_season_marker("S01E01"), Some(1));
+        assert_eq!(leading_season_marker("  s00e01 Special"), Some(0));
+        assert_eq!(leading_season_marker("Show.S01E01"), None);
+        assert_eq!(leading_season_marker("season 1"), None);
+        assert_eq!(leading_season_marker("s01 - no episode"), None);
     }
 
     #[tokio::test]
