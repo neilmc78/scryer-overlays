@@ -1586,6 +1586,16 @@ pub struct TitleCatalogAggregates {
     pub managed_bytes: bool,
 }
 
+/// The bytes of one library's tracked media files whose titles record one
+/// root folder, counted as the catalog counts its managed bytes.
+/// `root_folder_id` is `None` for titles that record no root folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryRootMediaBytes {
+    pub library_id: String,
+    pub root_folder_id: Option<String>,
+    pub bytes: i64,
+}
+
 /// The bytes of a library's tracked media files: the figure the library's
 /// unfiltered catalog reports as its managed bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
