@@ -1383,6 +1383,8 @@ const nl: LocaleDictionary = {
     "De test-URL moet HTTP of HTTPS gebruiken en mag geen inloggegevens bevatten.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "Deze gevolgde download wordt nog verwerkt.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "Alleen een download die op import wacht, kan de import nu opnieuw proberen.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "De gevolgde download is niet gevonden.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -7597,6 +7599,18 @@ const nl: LocaleDictionary = {
     "niet elke map kon worden gecontroleerd",
   "queue.markFailedSearchAgain": "Blokkeer, verwijder gegevens en zoek opnieuw",
   "queue.markFailedOnly": "Blokkeer en verwijder gegevens",
+  "queue.retryImportNow": "Import nu opnieuw proberen",
+  "queue.retryImportSuccess": "Nieuwe importpoging gestart.",
+  "queue.retryImportFailed": "Kan de import niet opnieuw proberen.",
+  "queue.markFailedSearchConfirmTitle":
+    "Blokkeren, gegevens verwijderen en opnieuw zoeken?",
+  "queue.markFailedSearchConfirmDescription":
+    "De release wordt op de blokkeerlijst gezet en met verwijdering van de gegevens uit de downloadclient gehaald, waarna Scryer naar een andere release zoekt. Dit kan niet ongedaan worden gemaakt.",
+  "queue.markFailedOnlyConfirmTitle": "Blokkeren en gegevens verwijderen?",
+  "queue.markFailedOnlyConfirmDescription":
+    "De release wordt op de blokkeerlijst gezet en met verwijdering van de gegevens uit de downloadclient gehaald. Scryer zoekt geen vervanging. Dit kan niet ongedaan worden gemaakt.",
+  "queue.markFailedPrivateSeedingWarning":
+    "Deze torrent wordt nog geseed op een privétracker. Als je de gegevens nu verwijdert, stopt het seeden en kan dit als hit-and-run tellen.",
   "queue.markFailedSearchSuccess":
     "Blokkeren en gegevens verwijderen aangevraagd; opnieuw zoeken ingeschakeld.",
   "queue.markFailedOnlySuccess":

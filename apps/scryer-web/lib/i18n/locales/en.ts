@@ -1882,6 +1882,8 @@ const en: LocaleDictionary = {
     "Test URL must use HTTP or HTTPS and contain no credentials.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "This tracked download is busy processing.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "Only a download waiting to import can retry its import now.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "Tracked download was not found.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -7261,6 +7263,18 @@ const en: LocaleDictionary = {
     "not every folder could be checked",
   "queue.markFailedSearchAgain": "Blocklist, Delete Data and Search Again",
   "queue.markFailedOnly": "Blocklist and Delete Data",
+  "queue.retryImportNow": "Retry import now",
+  "queue.retryImportSuccess": "Import retry started.",
+  "queue.retryImportFailed": "Unable to retry the import.",
+  "queue.markFailedSearchConfirmTitle":
+    "Blocklist, delete data and search again?",
+  "queue.markFailedSearchConfirmDescription":
+    "The release is added to the blocklist and removed from the download client with its data deleted, then Scryer searches for another release. This cannot be undone.",
+  "queue.markFailedOnlyConfirmTitle": "Blocklist and delete data?",
+  "queue.markFailedOnlyConfirmDescription":
+    "The release is added to the blocklist and removed from the download client with its data deleted. Scryer does not search for a replacement. This cannot be undone.",
+  "queue.markFailedPrivateSeedingWarning":
+    "This torrent is still seeding on a private tracker. Deleting its data now stops seeding and may count as a hit-and-run.",
   "queue.markFailedSearchSuccess":
     "Blocklist and data removal requested; reacquisition enabled.",
   "queue.markFailedOnlySuccess":

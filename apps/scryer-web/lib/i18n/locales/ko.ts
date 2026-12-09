@@ -1377,6 +1377,8 @@ const ko: LocaleDictionary = {
     "테스트 URL은 HTTP 또는 HTTPS를 사용하고 자격 증명을 포함하지 않아야 합니다.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "이 추적 중인 다운로드는 처리 중입니다.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "가져오기를 기다리는 다운로드만 지금 가져오기를 다시 시도할 수 있습니다.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "추적 중인 다운로드를 찾을 수 없습니다.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -7497,6 +7499,19 @@ const ko: LocaleDictionary = {
     "모든 폴더를 확인할 수 없음",
   "queue.markFailedSearchAgain": "차단 목록 추가, 데이터 삭제 후 다시 검색",
   "queue.markFailedOnly": "차단 목록 추가 및 데이터 삭제",
+  "queue.retryImportNow": "지금 가져오기 다시 시도",
+  "queue.retryImportSuccess": "가져오기 재시도를 시작했습니다.",
+  "queue.retryImportFailed": "가져오기를 다시 시도할 수 없습니다.",
+  "queue.markFailedSearchConfirmTitle":
+    "차단 목록에 추가하고 데이터를 삭제한 후 다시 검색할까요?",
+  "queue.markFailedSearchConfirmDescription":
+    "이 릴리스를 차단 목록에 추가하고 데이터를 삭제한 뒤 다운로드 클라이언트에서 제거한 다음, Scryer가 다른 릴리스를 검색합니다. 이 작업은 되돌릴 수 없습니다.",
+  "queue.markFailedOnlyConfirmTitle":
+    "차단 목록에 추가하고 데이터를 삭제할까요?",
+  "queue.markFailedOnlyConfirmDescription":
+    "이 릴리스를 차단 목록에 추가하고 데이터를 삭제한 뒤 다운로드 클라이언트에서 제거합니다. Scryer는 대체 릴리스를 검색하지 않습니다. 이 작업은 되돌릴 수 없습니다.",
+  "queue.markFailedPrivateSeedingWarning":
+    "이 토렌트는 아직 비공개 트래커에서 시딩 중입니다. 지금 데이터를 삭제하면 시딩이 중단되어 히트 앤 런으로 간주될 수 있습니다.",
   "queue.markFailedSearchSuccess":
     "차단 목록 추가와 데이터 제거를 요청했습니다. 재획득이 활성화되었습니다.",
   "queue.markFailedOnlySuccess":

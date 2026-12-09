@@ -192,6 +192,8 @@ pub struct DownloadImportActions {
     pub assign_title: bool,
     pub ignore: bool,
     pub mark_failed: bool,
+    /// Run the waiting import now instead of at its next automatic retry.
+    pub retry_import: bool,
     pub dismiss_import_warning: bool,
     pub resume_import_tracking: bool,
 }
@@ -265,6 +267,14 @@ pub fn derive_download_queue_import_actions(item: &DownloadQueueItem) -> Downloa
         manual_import_direct: manual_import && facet == "movie",
         assign_title: !busy && item.tracked_state == Some(TrackedDownloadState::ImportBlocked),
         ignore: download_queue_item_allows_ignore(item),
+        // Retrying only ends the wait before the next automatic attempt; it
+        // removes nothing, so any download waiting to import may offer it.
+        retry_import: !busy
+            && item.download_id.is_some()
+            && matches!(
+                item.tracked_state,
+                Some(TrackedDownloadState::ImportPending | TrackedDownloadState::ImportBlocked)
+            ),
         // Failure cleanup blocklists, deletes and searches again, so it is
         // offered only for a download Scryer's own grab is joined onto; the
         // mutation refuses the rest.

@@ -968,6 +968,8 @@ pub struct DownloadImportActionsPayload {
     pub ignore: bool,
     /// Whether the item can be marked failed.
     pub mark_failed: bool,
+    /// Whether the waiting import can be run now instead of at its next automatic retry.
+    pub retry_import: bool,
     /// Whether this blocked warning can be dismissed without changing its client entry.
     pub dismiss_import_warning: bool,
     /// Whether tracking can be explicitly resumed for this dismissed source.

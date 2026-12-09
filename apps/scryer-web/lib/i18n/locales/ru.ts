@@ -2152,6 +2152,18 @@ const ru: LocaleDictionary = {
     "не все папки удалось проверить",
   "queue.markFailedSearchAgain": "Заблокировать, удалить данные и искать снова",
   "queue.markFailedOnly": "Заблокировать и удалить данные",
+  "queue.retryImportNow": "Повторить импорт сейчас",
+  "queue.retryImportSuccess": "Повторный импорт запущен.",
+  "queue.retryImportFailed": "Не удалось повторить импорт.",
+  "queue.markFailedSearchConfirmTitle":
+    "Заблокировать, удалить данные и искать снова?",
+  "queue.markFailedSearchConfirmDescription":
+    "Релиз будет добавлен в список блокировки и удалён из клиента загрузки вместе с данными, после чего Scryer начнёт искать другой релиз. Это действие нельзя отменить.",
+  "queue.markFailedOnlyConfirmTitle": "Заблокировать и удалить данные?",
+  "queue.markFailedOnlyConfirmDescription":
+    "Релиз будет добавлен в список блокировки и удалён из клиента загрузки вместе с данными. Scryer не будет искать замену. Это действие нельзя отменить.",
+  "queue.markFailedPrivateSeedingWarning":
+    "Этот торрент всё ещё раздаётся на приватном трекере. Удаление данных сейчас остановит раздачу и может быть засчитано как hit-and-run.",
   "queue.markFailedSearchSuccess":
     "Запрошены блокировка и удаление данных; повторный поиск включён.",
   "queue.markFailedOnlySuccess":
@@ -8464,6 +8476,8 @@ const ru: LocaleDictionary = {
     "Тестовый URL должен использовать HTTP или HTTPS и не содержать учётных данных.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "Эта отслеживаемая загрузка сейчас обрабатывается.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "Повторить импорт сейчас можно только для загрузки, ожидающей импорта.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "Отслеживаемая загрузка не найдена.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":

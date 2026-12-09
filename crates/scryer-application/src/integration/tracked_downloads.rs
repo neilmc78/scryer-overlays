@@ -408,6 +408,28 @@ impl TrackedDownload {
         attempts
     }
 
+    /// Ends the wait before the next automatic import attempt, so the next
+    /// dispatch runs it now. A blocked import goes back to pending; its
+    /// result, holds and failure flags are kept, so a cause that still holds
+    /// blocks it again. Nothing is removed.
+    pub(crate) fn release_import_retry_wait(&mut self) -> bool {
+        if !matches!(
+            self.state,
+            TrackedDownloadState::ImportPending | TrackedDownloadState::ImportBlocked
+        ) {
+            return false;
+        }
+        self.no_video_import_retry = None;
+        self.import_execution_retry = None;
+        self.stalled_import_passes = 0;
+        if self.state == TrackedDownloadState::ImportBlocked {
+            self.state = TrackedDownloadState::ImportPending;
+            self.status = TrackedDownloadStatus::Ok;
+            self.status_messages.clear();
+        }
+        true
+    }
+
     pub(crate) fn clear_import_execution_retry(&mut self) {
         self.import_execution_retry = None;
     }
@@ -2590,6 +2612,11 @@ pub enum TrackedDownloadCommand {
         id: String,
         reply: oneshot::Sender<AppResult<()>>,
     },
+    /// Run a waiting import now instead of at its next automatic retry.
+    RetryImportNow {
+        id: String,
+        reply: oneshot::Sender<AppResult<()>>,
+    },
     BeginHistoryRetry {
         id: String,
         download_id: DownloadId,
@@ -3074,6 +3101,22 @@ impl TrackedDownloadHandle {
                 crate::AppError::Repository("tracked download service unavailable".into())
             })?;
         rx.await.map_err(|_| {
+            crate::AppError::Repository("tracked download service dropped reply".into())
+        })?
+    }
+
+    pub async fn retry_import_now(&self, id: String) -> AppResult<()> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.tx
+            .send(TrackedDownloadCommand::RetryImportNow {
+                id,
+                reply: reply_tx,
+            })
+            .await
+            .map_err(|_| {
+                crate::AppError::Repository("tracked download service unavailable".into())
+            })?;
+        reply_rx.await.map_err(|_| {
             crate::AppError::Repository("tracked download service dropped reply".into())
         })?
     }
@@ -5067,6 +5110,54 @@ mod tests {
         assert!(tracked.path_missing_since.is_some());
         assert_eq!(tracked.no_video_import_retry, Some(retry));
         assert_eq!(tracked.import_execution_retry, Some(execution_retry));
+    }
+
+    #[test]
+    fn releasing_the_import_wait_runs_it_now_and_keeps_everything_else() {
+        let now = Utc::now();
+        let mut pending = build_tracked_download("dl-wait");
+        pending.state = TrackedDownloadState::ImportPending;
+        pending.import_attempted = true;
+        pending.skip_reacquire_on_failure = true;
+        pending.import_execution_retry = Some(ImportExecutionRetryState {
+            attempts: 3,
+            next_retry_at: now + Duration::minutes(15),
+        });
+        pending.no_video_import_retry = Some(no_video_retry_state(1, now + Duration::seconds(30)));
+        pending.stalled_import_passes = 3;
+        assert!(pending.import_retry_deferred(now));
+
+        assert!(pending.release_import_retry_wait());
+
+        assert!(!pending.import_retry_deferred(now));
+        assert_eq!(pending.state, TrackedDownloadState::ImportPending);
+        assert_eq!(pending.stalled_import_passes, 0);
+        // Only the wait is released: what the earlier attempts recorded stays.
+        assert!(pending.import_attempted);
+        assert!(pending.skip_reacquire_on_failure);
+
+        let mut blocked = build_tracked_download("dl-blocked");
+        blocked.state = TrackedDownloadState::ImportBlocked;
+        blocked.status = TrackedDownloadStatus::Warning;
+        blocked.status_messages = vec![crate::tracked_downloads::TrackedStatusMessage::from(
+            "retry limit reached".to_string(),
+        )];
+        assert!(blocked.release_import_retry_wait());
+        assert_eq!(blocked.state, TrackedDownloadState::ImportPending);
+        assert_eq!(blocked.status, TrackedDownloadStatus::Ok);
+        assert!(blocked.status_messages.is_empty());
+
+        for state in [
+            TrackedDownloadState::Downloading,
+            TrackedDownloadState::Importing,
+            TrackedDownloadState::FailedPending,
+            TrackedDownloadState::Imported,
+        ] {
+            let mut other = build_tracked_download("dl-other");
+            other.state = state;
+            assert!(!other.release_import_retry_wait(), "{state:?}");
+            assert_eq!(other.state, state);
+        }
     }
 
     #[test]

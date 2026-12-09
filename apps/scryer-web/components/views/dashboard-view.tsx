@@ -1,12 +1,14 @@
 import * as React from "react";
 import {
-  ArrowDownToLine,
   ArrowUp,
-  ShieldBan,
+  Ban,
   FileVideo,
+  FolderInput,
   Hourglass,
   Pencil,
   Puzzle,
+  Replace,
+  RotateCcw,
   Trash2,
   TriangleAlert,
   X,
@@ -161,8 +163,9 @@ export type DashboardPanelData = {
   importActionItemId: string | null;
   onApproveRequest: (request: DashboardRequest) => void;
   onDismissRequest: (request: DashboardRequest) => void;
+  onRetryImportItem: (item: DownloadQueueItem) => void;
   onImportItem: (item: DownloadQueueItem) => void;
-  onMarkImportFailed: (item: DownloadQueueItem) => void;
+  onMarkImportFailed: (item: DownloadQueueItem, skipReacquire: boolean) => void;
   onRemoveImportItem: (item: DownloadQueueItem) => void;
 };
 
@@ -772,6 +775,7 @@ export function ManualImportsPanel({
   items,
   totalCount,
   busyItemId,
+  onRetryImport,
   onImport,
   onMarkFailed,
   onRemove,
@@ -781,8 +785,9 @@ export function ManualImportsPanel({
   items: DownloadQueueItem[];
   totalCount: number;
   busyItemId: string | null;
+  onRetryImport: (item: DownloadQueueItem) => void;
   onImport: (item: DownloadQueueItem) => void;
-  onMarkFailed: (item: DownloadQueueItem) => void;
+  onMarkFailed: (item: DownloadQueueItem, skipReacquire: boolean) => void;
   onRemove: (item: DownloadQueueItem) => void;
 }) {
   const t = useTranslate();
@@ -806,6 +811,7 @@ export function ManualImportsPanel({
               item={item}
               tier={tier}
               busy={busyItemId === item.id}
+              onRetryImport={onRetryImport}
               onImport={onImport}
               onMarkFailed={onMarkFailed}
               onRemove={onRemove}
@@ -821,6 +827,7 @@ function ImportActivityRow({
   item,
   tier,
   busy,
+  onRetryImport,
   onImport,
   onMarkFailed,
   onRemove,
@@ -828,8 +835,9 @@ function ImportActivityRow({
   item: DownloadQueueItem;
   tier: DashboardTier;
   busy: boolean;
+  onRetryImport: (item: DownloadQueueItem) => void;
   onImport: (item: DownloadQueueItem) => void;
-  onMarkFailed: (item: DownloadQueueItem) => void;
+  onMarkFailed: (item: DownloadQueueItem, skipReacquire: boolean) => void;
   onRemove: (item: DownloadQueueItem) => void;
 }) {
   const t = useTranslate();
@@ -888,6 +896,17 @@ function ImportActivityRow({
         <AgeLabel isoDate={item.queuedAt ?? item.lastUpdatedAt} />
       )}
       <span className="flex shrink-0 items-center gap-1">
+        {/* Least to most destructive, left to right. */}
+        {presentation.canRetryImport ? (
+          <IconButton
+            tone="accent"
+            label={t("queue.retryImportNow")}
+            disabled={busy}
+            onClick={() => onRetryImport(item)}
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+          </IconButton>
+        ) : null}
         {presentation.canInteractiveManualImport ||
         presentation.canDirectManualImport ? (
           <IconButton
@@ -896,27 +915,37 @@ function ImportActivityRow({
             disabled={busy}
             onClick={() => onImport(item)}
           >
-            <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
-          </IconButton>
-        ) : null}
-        {presentation.canMarkFailed ? (
-          <IconButton
-            tone="neutral"
-            label={t("queue.markFailedSearchAgain")}
-            disabled={busy}
-            onClick={() => onMarkFailed(item)}
-          >
-            <ShieldBan className="h-3.5 w-3.5" aria-hidden="true" />
+            <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
           </IconButton>
         ) : null}
         <IconButton
-          tone="delete"
+          tone="neutral"
           label={t("queue.removeFromDownloader")}
           disabled={busy}
           onClick={() => onRemove(item)}
         >
-          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <Ban className="h-3.5 w-3.5" aria-hidden="true" />
         </IconButton>
+        {presentation.canMarkFailed ? (
+          <>
+            <IconButton
+              tone="upgrade"
+              label={t("queue.markFailedSearchAgain")}
+              disabled={busy}
+              onClick={() => onMarkFailed(item, false)}
+            >
+              <Replace className="h-3.5 w-3.5" aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              tone="delete"
+              label={t("queue.markFailedOnly")}
+              disabled={busy}
+              onClick={() => onMarkFailed(item, true)}
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </IconButton>
+          </>
+        ) : null}
       </span>
     </li>
   );

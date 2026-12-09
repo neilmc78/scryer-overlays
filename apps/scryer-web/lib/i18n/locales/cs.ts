@@ -411,6 +411,8 @@ const cs: LocaleDictionary = {
     "Testovací URL musí používat HTTP nebo HTTPS a nesmí obsahovat přihlašovací údaje.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "Toto sledované stahování se právě zpracovává.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "Import nyní lze zopakovat jen u stahování, které čeká na import.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "Sledované stahování nebylo nalezeno.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -4496,6 +4498,18 @@ const cs: LocaleDictionary = {
     "ne každou složku se podařilo zkontrolovat",
   "queue.markFailedSearchAgain": "Zablokovat, smazat data a vyhledat znovu",
   "queue.markFailedOnly": "Zablokovat a smazat data",
+  "queue.retryImportNow": "Zopakovat import nyní",
+  "queue.retryImportSuccess": "Opakování importu bylo spuštěno.",
+  "queue.retryImportFailed": "Import nelze zopakovat.",
+  "queue.markFailedSearchConfirmTitle":
+    "Zablokovat, smazat data a vyhledat znovu?",
+  "queue.markFailedSearchConfirmDescription":
+    "Vydání bude přidáno na seznam blokovaných, odebráno z klienta pro stahování a jeho data budou smazána. Scryer pak vyhledá jiné vydání. Tuto akci nelze vrátit zpět.",
+  "queue.markFailedOnlyConfirmTitle": "Zablokovat a smazat data?",
+  "queue.markFailedOnlyConfirmDescription":
+    "Vydání bude přidáno na seznam blokovaných, odebráno z klienta pro stahování a jeho data budou smazána. Scryer nebude hledat náhradu. Tuto akci nelze vrátit zpět.",
+  "queue.markFailedPrivateSeedingWarning":
+    "Tento torrent se stále seeduje na privátním trackeru. Smazáním dat se seedování ukončí a může to být považováno za hit-and-run.",
   "queue.markFailedSearchSuccess":
     "Zablokování a odstranění dat vyžádáno; nové získání povoleno.",
   "queue.markFailedOnlySuccess":

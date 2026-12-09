@@ -1394,6 +1394,8 @@ const de: LocaleDictionary = {
     "Die Test-URL muss HTTP oder HTTPS verwenden und darf keine Zugangsdaten enthalten.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "Dieser verfolgte Download wird gerade verarbeitet.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "Nur ein Download, der auf den Import wartet, kann seinen Import sofort wiederholen.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "Der verfolgte Download wurde nicht gefunden.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -7708,6 +7710,18 @@ const de: LocaleDictionary = {
     "nicht jeder Ordner konnte geprüft werden",
   "queue.markFailedSearchAgain": "Sperren, Daten löschen und erneut suchen",
   "queue.markFailedOnly": "Sperren und Daten löschen",
+  "queue.retryImportNow": "Import jetzt wiederholen",
+  "queue.retryImportSuccess": "Importwiederholung gestartet.",
+  "queue.retryImportFailed": "Der Import konnte nicht wiederholt werden.",
+  "queue.markFailedSearchConfirmTitle":
+    "Sperren, Daten löschen und erneut suchen?",
+  "queue.markFailedSearchConfirmDescription":
+    "Das Release wird auf die Sperrliste gesetzt, aus dem Download-Client entfernt und seine Daten werden gelöscht. Danach sucht Scryer nach einem anderen Release. Dies kann nicht rückgängig gemacht werden.",
+  "queue.markFailedOnlyConfirmTitle": "Sperren und Daten löschen?",
+  "queue.markFailedOnlyConfirmDescription":
+    "Das Release wird auf die Sperrliste gesetzt, aus dem Download-Client entfernt und seine Daten werden gelöscht. Scryer sucht nicht nach einem Ersatz. Dies kann nicht rückgängig gemacht werden.",
+  "queue.markFailedPrivateSeedingWarning":
+    "Dieser Torrent wird noch auf einem privaten Tracker geseedet. Wenn du die Daten jetzt löschst, endet das Seeding, und das kann als Hit-and-Run gewertet werden.",
   "queue.markFailedSearchSuccess":
     "Sperren und Datenentfernung angefordert; erneute Beschaffung aktiviert.",
   "queue.markFailedOnlySuccess":

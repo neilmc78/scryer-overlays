@@ -4230,6 +4230,17 @@ const zh_TW: LocaleDictionary = {
   "queue.releaseHeldSourcesPreservedLookupIncomplete": "無法檢查所有資料夾",
   "queue.markFailedSearchAgain": "封鎖、刪除資料並重新搜尋",
   "queue.markFailedOnly": "封鎖並刪除資料",
+  "queue.retryImportNow": "立即重試匯入",
+  "queue.retryImportSuccess": "已開始重試匯入。",
+  "queue.retryImportFailed": "無法重試匯入。",
+  "queue.markFailedSearchConfirmTitle": "封鎖、刪除資料並重新搜尋？",
+  "queue.markFailedSearchConfirmDescription":
+    "此釋出資源將被加入封鎖清單，並從下載器中移除及刪除其資料，之後 Scryer 會搜尋其他釋出資源。此操作無法復原。",
+  "queue.markFailedOnlyConfirmTitle": "封鎖並刪除資料？",
+  "queue.markFailedOnlyConfirmDescription":
+    "此釋出資源將被加入封鎖清單，並從下載器中移除及刪除其資料。Scryer 不會搜尋替代資源。此操作無法復原。",
+  "queue.markFailedPrivateSeedingWarning":
+    "此種子仍在私人 Tracker 上做種。現在刪除其資料會停止做種，並可能被視為 H&R（下完就跑）。",
   "queue.markFailedSearchSuccess": "已要求封鎖及刪除資料；已啟用重新搜尋。",
   "queue.markFailedOnlySuccess": "已要求封鎖及刪除資料，不重新搜尋。",
   "queue.markFailedFailed": "標記下載失敗時發生錯誤。",
@@ -10499,6 +10510,8 @@ const zh_TW: LocaleDictionary = {
     "測試 URL 必須使用 HTTP 或 HTTPS，且不得包含認證資訊。",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "此追蹤中的下載正在處理中。",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "只有等待匯入的下載才能立即重試匯入。",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND": "找不到追蹤中的下載。",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
     "只有匯入被封鎖或失敗的下載可以忽略。",

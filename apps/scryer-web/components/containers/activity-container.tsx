@@ -17,6 +17,7 @@ import {
   setTrackedDownloadImportDismissedMutation,
   ignoreTrackedDownloadMutation,
   markTrackedDownloadFailedMutation,
+  retryDownloadImportNowMutation,
   cancelActiveImportMutation,
   pauseDownloadMutation,
   resumeDownloadMutation,
@@ -143,6 +144,9 @@ export const ActivityContainer = memo(function ActivityContainer({
   );
   const [, executeMarkTrackedDownloadFailed] = useMutation(
     markTrackedDownloadFailedMutation,
+  );
+  const [, executeRetryDownloadImportNow] = useMutation(
+    retryDownloadImportNowMutation,
   );
   const [, executePauseDownload] = useMutation(pauseDownloadMutation);
   const [, executeResumeDownload] = useMutation(resumeDownloadMutation);
@@ -507,6 +511,32 @@ export const ActivityContainer = memo(function ActivityContainer({
     [executeSetImportDismissed, refreshVisibleTab, setGlobalStatus, t],
   );
 
+  const requestRetryImport = useCallback(
+    async (item: DownloadQueueItem) => {
+      const result = await executeRetryDownloadImportNow({
+        input: {
+          clientId: item.clientId,
+          clientType: item.clientType,
+          downloadClientItemId: item.downloadClientItemId,
+        },
+      });
+      if (result.error) {
+        setGlobalStatus(
+          userFacingGraphQlErrorMessage(
+            result.error,
+            t("queue.retryImportFailed"),
+            t,
+          ),
+          { level: "ERROR" },
+        );
+        return;
+      }
+      setGlobalStatus(t("queue.retryImportSuccess"), { level: "SUCCESS" });
+      await refreshVisibleTab();
+    },
+    [executeRetryDownloadImportNow, refreshVisibleTab, setGlobalStatus, t],
+  );
+
   const requestMarkFailed = useCallback(
     async (item: DownloadQueueItem, skipReacquire: boolean) => {
       const result = await executeMarkTrackedDownloadFailed({
@@ -820,6 +850,7 @@ export const ActivityContainer = memo(function ActivityContainer({
           requestIgnore,
           requestSetImportDismissed,
           requestMarkFailed,
+          requestRetryImport,
           requestIgnoreItems,
           requestPause,
           requestResume,

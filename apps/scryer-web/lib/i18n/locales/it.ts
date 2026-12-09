@@ -1394,6 +1394,8 @@ const it: LocaleDictionary = {
     "L'URL di test deve usare HTTP o HTTPS e non contenere credenziali.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "Questo download monitorato è occupato in un'elaborazione.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "Solo un download in attesa di importazione può riprovare subito l'importazione.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "Download monitorato non trovato.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -7712,6 +7714,18 @@ const it: LocaleDictionary = {
   "queue.markFailedSearchAgain":
     "Lista di blocco, elimina dati e cerca di nuovo",
   "queue.markFailedOnly": "Lista di blocco ed elimina dati",
+  "queue.retryImportNow": "Riprova l'importazione ora",
+  "queue.retryImportSuccess": "Nuovo tentativo di importazione avviato.",
+  "queue.retryImportFailed": "Impossibile riprovare l'importazione.",
+  "queue.markFailedSearchConfirmTitle":
+    "Lista di blocco, eliminare i dati e cercare di nuovo?",
+  "queue.markFailedSearchConfirmDescription":
+    "La release viene aggiunta alla lista di blocco e rimossa dal client di download con i suoi dati eliminati, poi Scryer cerca un'altra release. L'operazione non può essere annullata.",
+  "queue.markFailedOnlyConfirmTitle": "Lista di blocco ed eliminare i dati?",
+  "queue.markFailedOnlyConfirmDescription":
+    "La release viene aggiunta alla lista di blocco e rimossa dal client di download con i suoi dati eliminati. Scryer non cerca una sostituzione. L'operazione non può essere annullata.",
+  "queue.markFailedPrivateSeedingWarning":
+    "Questo torrent è ancora in seeding su un tracker privato. Eliminarne ora i dati interrompe il seeding e può essere considerato un hit-and-run.",
   "queue.markFailedSearchSuccess":
     "Richiesti l'aggiunta alla lista di blocco e la rimozione dei dati; riacquisizione attivata.",
   "queue.markFailedOnlySuccess":

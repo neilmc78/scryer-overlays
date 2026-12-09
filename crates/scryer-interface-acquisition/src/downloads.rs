@@ -560,6 +560,47 @@ impl DownloadMutations {
         }))
     }
 
+    /// Run a tracked download's waiting import now instead of at its next automatic retry; nothing is removed, blocklisted or deleted. Refusals carry an INTEGRATION_* reason.
+    async fn retry_download_import_now(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(desc = "Download client identity of the download whose import should run now.")]
+        input: RetryDownloadImportNowInput,
+    ) -> GqlResult<DownloadQueueActionPayload> {
+        let app = app_from_ctx(ctx)?;
+        let actor = actor_from_ctx(ctx)?;
+        let client_type = input.client_type.clone();
+        let client_id = input.client_id.clone().map(String::from);
+        let download_client_item_id = input.download_client_item_id.clone();
+        app.retry_tracked_download_import_now(
+            &actor,
+            client_id.as_deref(),
+            &input.client_type,
+            &input.download_client_item_id,
+        )
+        .await
+        .map_err(to_gql_error)?;
+        let queue_item = queue_item_payload_for_action(
+            &app,
+            &actor,
+            client_id.as_deref(),
+            Some(&client_type),
+            &download_client_item_id,
+        )
+        .await?;
+
+        Ok(download_queue_action_payload(DownloadQueueActionParts {
+            kind: DownloadQueueActionKindValue::RetriedImportNow,
+            download_client_item_id,
+            client_id,
+            client_type: Some(client_type),
+            import_id: None,
+            command_id: None,
+            removed: false,
+            queue_item,
+        }))
+    }
+
     /// Mark a tracked download failed and optionally suppress automatic reacquisition.
     async fn mark_tracked_download_failed(
         &self,
