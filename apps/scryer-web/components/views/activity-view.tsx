@@ -35,6 +35,10 @@ import {
 } from "@/components/ui/popover";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
+import {
+  MarkFailedConfirmDialog,
+  type MarkFailedRequest,
+} from "@/components/common/mark-failed-confirm-dialog";
 import { QueueRowItem } from "@/components/views/activity/queue-row-item";
 import { QueueTableRow } from "@/components/views/activity/queue-table-row";
 import {
@@ -99,6 +103,7 @@ type ActivityViewState = {
   queueStale: boolean;
   onVisibleQueueOffsetChange?: (offset: number) => void;
   requestManualImport: (item: DownloadQueueItem) => Promise<void>;
+  requestRetryImport: (item: DownloadQueueItem) => Promise<void>;
   requestAssignTitle: (item: DownloadQueueItem) => Promise<void>;
   requestIgnore: (item: DownloadQueueItem) => Promise<void>;
   requestSetImportDismissed: (
@@ -345,6 +350,7 @@ export function ActivityView({
     queueStale,
     onVisibleQueueOffsetChange,
     requestManualImport,
+    requestRetryImport,
     requestAssignTitle,
     requestIgnore,
     requestSetImportDismissed,
@@ -379,6 +385,9 @@ export function ActivityView({
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [deleteConfirmItem, setDeleteConfirmItem] =
     useState<DownloadQueueItem | null>(null);
+  const [markFailedRequest, setMarkFailedRequest] =
+    useState<MarkFailedRequest | null>(null);
+  const [markFailedInProgress, setMarkFailedInProgress] = useState(false);
   const [cancelImportConfirmStream, setCancelImportConfirmStream] =
     useState<ActiveImportStream | null>(null);
   const [cancelImportInProgress, setCancelImportInProgress] = useState(false);
@@ -440,6 +449,24 @@ export function ActivityView({
       setDeleteConfirmItem(null);
     }
   }, [deleteConfirmItem, requestDelete, setRowBusy]);
+
+  const handleMarkFailed = useCallback(async () => {
+    if (!markFailedRequest) return;
+    const { item, skipReacquire } = markFailedRequest;
+    const rowId = downloadQueueItemIdentityKey(item);
+    setMarkFailedInProgress(true);
+    setActionLoadingId(rowId);
+    try {
+      await requestMarkFailed(item, skipReacquire);
+    } catch {
+      // The container already reported the failure.
+    } finally {
+      setMarkFailedInProgress(false);
+      setRowBusy(rowId, false);
+      setActionLoadingId((current) => (current === rowId ? null : current));
+      setMarkFailedRequest(null);
+    }
+  }, [markFailedRequest, requestMarkFailed, setRowBusy]);
 
   const handleCancelActiveImport = useCallback(async () => {
     if (!cancelImportConfirmStream) {
@@ -1107,6 +1134,16 @@ export function ActivityView({
             setActionLoadingId((c) => (c === rowId ? null : c));
           });
         },
+        onRetryImport: () => {
+          setActionLoadingId(rowId);
+          setRowBusy(rowId, true);
+          void requestRetryImport(queueItem).finally(() => {
+            setRowBusy(rowId, false);
+            setActionLoadingId((current) =>
+              current === rowId ? null : current,
+            );
+          });
+        },
         onManualImport: () => {
           setRowBusy(rowId, true);
           void requestManualImport(queueItem).finally(() => {
@@ -1143,25 +1180,14 @@ export function ActivityView({
           });
         },
         onReleaseHeldSources: () => requestReleaseHeldSources(queueItem),
+        // Both delete the download's data, so they confirm first.
         onMarkFailedSearchAgain: () => {
-          setActionLoadingId(rowId);
           setRowBusy(rowId, true);
-          void requestMarkFailed(queueItem, false).finally(() => {
-            setRowBusy(rowId, false);
-            setActionLoadingId((current) =>
-              current === rowId ? null : current,
-            );
-          });
+          setMarkFailedRequest({ item: queueItem, skipReacquire: false });
         },
         onMarkFailedOnly: () => {
-          setActionLoadingId(rowId);
           setRowBusy(rowId, true);
-          void requestMarkFailed(queueItem, true).finally(() => {
-            setRowBusy(rowId, false);
-            setActionLoadingId((current) =>
-              current === rowId ? null : current,
-            );
-          });
+          setMarkFailedRequest({ item: queueItem, skipReacquire: true });
         },
         onRequestDelete: () => {
           setRowBusy(rowId, true);
@@ -1178,7 +1204,7 @@ export function ActivityView({
       requestIgnore,
       requestSetImportDismissed,
       requestManualImport,
-      requestMarkFailed,
+      requestRetryImport,
       requestPause,
       requestReleaseHeldSources,
       requestResume,
@@ -1440,6 +1466,21 @@ export function ActivityView({
   return (
     <>
       {releaseHeldSourcesDialog}
+      <MarkFailedConfirmDialog
+        request={markFailedRequest}
+        isBusy={markFailedInProgress}
+        idPrefix="activity"
+        onConfirm={handleMarkFailed}
+        onCancel={() => {
+          if (markFailedRequest) {
+            setRowBusy(
+              downloadQueueItemIdentityKey(markFailedRequest.item),
+              false,
+            );
+          }
+          setMarkFailedRequest(null);
+        }}
+      />
       <ConfirmDialog
         open={cancelImportConfirmStream !== null}
         title={t("uiAttr.Cancel_import")}

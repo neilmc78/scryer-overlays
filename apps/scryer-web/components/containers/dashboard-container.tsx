@@ -3,6 +3,10 @@ import * as React from "react";
 import { useClient, useMutation } from "urql";
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
+import {
+  MarkFailedConfirmDialog,
+  type MarkFailedRequest,
+} from "@/components/common/mark-failed-confirm-dialog";
 import { useManualImportLauncher } from "@/components/common/manual-import-launcher";
 import {
   DashboardGridFallback,
@@ -21,6 +25,7 @@ import {
   deleteDownloadMutation,
   dismissMediaRequestMutation,
   markTrackedDownloadFailedMutation,
+  retryDownloadImportNowMutation,
 } from "@/lib/graphql/mutations";
 import {
   dashboardOverviewQuery,
@@ -121,6 +126,11 @@ export function DashboardContainer() {
     string | null
   >(null);
   const [deleteInProgress, setDeleteInProgress] = React.useState(false);
+  const [markFailedRequest, setMarkFailedRequest] =
+    React.useState<MarkFailedRequest | null>(null);
+  const [, executeRetryDownloadImportNow] = useMutation(
+    retryDownloadImportNowMutation,
+  );
   const [, executeMarkTrackedDownloadFailed] = useMutation(
     markTrackedDownloadFailedMutation,
   );
@@ -367,44 +377,87 @@ export function DashboardContainer() {
     },
   });
 
-  const markImportFailed = React.useCallback(
+  const retryImport = React.useCallback(
     async (item: DownloadQueueItem) => {
       setImportActionItemId(item.id);
       try {
-        const result = await executeMarkTrackedDownloadFailed({
+        const result = await executeRetryDownloadImportNow({
           input: {
             clientId: item.clientId,
             clientType: item.clientType,
             downloadClientItemId: item.downloadClientItemId,
-            skipReacquire: false,
           },
         });
         if (result.error) {
           setGlobalStatus(
             userFacingGraphQlErrorMessage(
               result.error,
-              t("queue.markFailedFailed"),
+              t("queue.retryImportFailed"),
               t,
             ),
             { level: "ERROR" },
           );
           return;
         }
-        setGlobalStatus(t("queue.markFailedSearchSuccess"), {
-          level: "SUCCESS",
-        });
+        setGlobalStatus(t("queue.retryImportSuccess"), { level: "SUCCESS" });
         refreshAfterImportAction();
       } finally {
         setImportActionItemId(null);
       }
     },
     [
-      executeMarkTrackedDownloadFailed,
+      executeRetryDownloadImportNow,
       refreshAfterImportAction,
       setGlobalStatus,
       t,
     ],
   );
+
+  const markImportFailed = React.useCallback(async () => {
+    const request = markFailedRequest;
+    if (!request) {
+      return;
+    }
+    const { item, skipReacquire } = request;
+    setImportActionItemId(item.id);
+    try {
+      const result = await executeMarkTrackedDownloadFailed({
+        input: {
+          clientId: item.clientId,
+          clientType: item.clientType,
+          downloadClientItemId: item.downloadClientItemId,
+          skipReacquire,
+        },
+      });
+      if (result.error) {
+        setGlobalStatus(
+          userFacingGraphQlErrorMessage(
+            result.error,
+            t("queue.markFailedFailed"),
+            t,
+          ),
+          { level: "ERROR" },
+        );
+        return;
+      }
+      setGlobalStatus(
+        skipReacquire
+          ? t("queue.markFailedOnlySuccess")
+          : t("queue.markFailedSearchSuccess"),
+        { level: "SUCCESS" },
+      );
+      setMarkFailedRequest(null);
+      refreshAfterImportAction();
+    } finally {
+      setImportActionItemId(null);
+    }
+  }, [
+    executeMarkTrackedDownloadFailed,
+    markFailedRequest,
+    refreshAfterImportAction,
+    setGlobalStatus,
+    t,
+  ]);
 
   const removeFromClient = React.useCallback(async () => {
     const item = deleteConfirmItem;
@@ -622,8 +675,10 @@ export function DashboardContainer() {
     importActionItemId: importActionItemId ?? manualImport.busyItemId,
     onApproveRequest: (request) => void approveRequest(request),
     onDismissRequest: (request) => void dismissRequest(request),
+    onRetryImportItem: (item) => void retryImport(item),
     onImportItem: (item) => void manualImport.launch(item),
-    onMarkImportFailed: (item) => void markImportFailed(item),
+    onMarkImportFailed: (item, skipReacquire) =>
+      setMarkFailedRequest({ item, skipReacquire }),
     onRemoveImportItem: setDeleteConfirmItem,
   };
 
@@ -655,6 +710,16 @@ export function DashboardContainer() {
         isBusy={deleteInProgress}
         onConfirm={() => void removeFromClient()}
         onCancel={() => setDeleteConfirmItem(null)}
+      />
+      <MarkFailedConfirmDialog
+        request={markFailedRequest}
+        isBusy={
+          markFailedRequest !== null &&
+          importActionItemId === markFailedRequest.item.id
+        }
+        idPrefix="dashboard"
+        onConfirm={markImportFailed}
+        onCancel={() => setMarkFailedRequest(null)}
       />
       {manualImport.dialog}
     </>

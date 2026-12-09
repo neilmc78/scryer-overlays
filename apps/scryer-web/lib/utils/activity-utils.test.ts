@@ -17,6 +17,7 @@ type QueueRowResult = {
   canResumeImportTracking: boolean;
   canPause: boolean;
   canResume: boolean;
+  canRetryImport: boolean;
 };
 
 type DeriveQueueRowPresentation = (
@@ -118,6 +119,28 @@ function blockedItem(
     ...overrides,
   };
 }
+
+test("retry import now follows the server's own action flag", () => {
+  const offered = (retryImport: boolean | undefined) =>
+    deriveQueueRowPresentation(
+      blockedItem({
+        importActions: {
+          manualImportInteractive: false,
+          manualImportDirect: false,
+          assignTitle: true,
+          ignore: true,
+          markFailed: true,
+          retryImport,
+        },
+      }),
+      translate,
+    ).canRetryImport;
+
+  assert.equal(offered(true), true);
+  assert.equal(offered(false), false);
+  // A server that predates the flag offers nothing new.
+  assert.equal(offered(undefined), false);
+});
 
 test("pause and resume are offered only where the client can do them", () => {
   const downloading = {

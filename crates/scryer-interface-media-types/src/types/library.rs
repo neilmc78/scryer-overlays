@@ -432,6 +432,17 @@ pub struct IgnoreTrackedDownloadInput {
 }
 
 #[derive(InputObject)]
+/// Identifies a tracked download whose waiting import should run now.
+pub struct RetryDownloadImportNowInput {
+    /// Download-client ID, or null when the provider identity is sufficient.
+    pub client_id: Option<ID>,
+    /// Download-client provider type.
+    pub client_type: String,
+    /// Provider-issued download item ID.
+    pub download_client_item_id: String,
+}
+
+#[derive(InputObject)]
 /// Marks a tracked download failed and optionally prevents reacquisition.
 pub struct MarkTrackedDownloadFailedInput {
     /// Download-client ID, or null when the provider identity is sufficient.

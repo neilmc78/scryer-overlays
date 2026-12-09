@@ -1396,6 +1396,8 @@ const ja: LocaleDictionary = {
     "テスト URL には HTTP または HTTPS を使用し、認証情報を含めないでください。",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "この追跡中のダウンロードは処理中です。",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "インポートを待機中のダウンロードだけが、今すぐインポートを再試行できます。",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "追跡中のダウンロードが見つかりませんでした。",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -7651,6 +7653,19 @@ const ja: LocaleDictionary = {
     "すべてのフォルダーを確認できませんでした",
   "queue.markFailedSearchAgain": "ブロックリストに追加、データを削除して再検索",
   "queue.markFailedOnly": "ブロックリストに追加してデータを削除",
+  "queue.retryImportNow": "今すぐインポートを再試行",
+  "queue.retryImportSuccess": "インポートの再試行を開始しました。",
+  "queue.retryImportFailed": "インポートを再試行できませんでした。",
+  "queue.markFailedSearchConfirmTitle":
+    "ブロックリストに追加し、データを削除して再検索しますか？",
+  "queue.markFailedSearchConfirmDescription":
+    "このリリースをブロックリストに追加し、データを削除してダウンロードクライアントから取り除いた後、Scryer が別のリリースを検索します。この操作は元に戻せません。",
+  "queue.markFailedOnlyConfirmTitle":
+    "ブロックリストに追加してデータを削除しますか？",
+  "queue.markFailedOnlyConfirmDescription":
+    "このリリースをブロックリストに追加し、データを削除してダウンロードクライアントから取り除きます。Scryer は代替を検索しません。この操作は元に戻せません。",
+  "queue.markFailedPrivateSeedingWarning":
+    "この torrent はプライベートトラッカーでまだシード中です。今データを削除するとシードが止まり、ヒットアンドランとみなされる可能性があります。",
   "queue.markFailedSearchSuccess":
     "ブロックリストへの追加とデータの削除を要求しました。再取得は有効です。",
   "queue.markFailedOnlySuccess":

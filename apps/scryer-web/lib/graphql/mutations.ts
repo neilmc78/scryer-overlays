@@ -3396,6 +3396,21 @@ export const ignoreTrackedDownloadMutation = `mutation IgnoreTrackedDownload($in
   }
 }`;
 
+export const retryDownloadImportNowMutation = `mutation RetryDownloadImportNow($input: RetryDownloadImportNowInput!) {
+  retryDownloadImportNow(input: $input) {
+    kind
+    downloadClientItemId
+    clientId
+    clientType
+    queueItem {
+      id
+      state
+      trackedState
+      trackedStatus
+    }
+  }
+}`;
+
 export const markTrackedDownloadFailedMutation = `mutation MarkTrackedDownloadFailed($input: MarkTrackedDownloadFailedInput!) {
   markTrackedDownloadFailed(input: $input) {
     kind

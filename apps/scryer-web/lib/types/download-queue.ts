@@ -221,6 +221,8 @@ export type DownloadImportActions = {
   assignTitle: boolean;
   ignore: boolean;
   markFailed: boolean;
+  /** Run the waiting import now instead of at its next automatic retry. */
+  retryImport?: boolean;
   dismissImportWarning?: boolean;
   resumeImportTracking?: boolean;
 };

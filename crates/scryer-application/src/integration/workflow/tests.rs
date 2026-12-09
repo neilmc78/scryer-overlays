@@ -1578,12 +1578,14 @@ mod tests {
         blocked.title_id = Some("title-1".to_string());
         blocked.facet = Some("series".to_string());
         blocked.tracked_state = Some(TrackedDownloadState::ImportBlocked);
+        blocked.download_id = Some("download-actions-blocked".to_string());
         let actions = derive_download_queue_import_actions(&blocked);
         assert!(actions.manual_import_interactive);
         assert!(!actions.manual_import_direct);
         assert!(actions.assign_title);
         assert!(actions.ignore);
         assert!(actions.mark_failed);
+        assert!(actions.retry_import);
 
         // A download Scryer did not grab keeps its other actions, but failure
         // cleanup is not offered: the mutation would refuse it.
@@ -1624,6 +1626,20 @@ mod tests {
         let actions = derive_download_queue_import_actions(&pending);
         assert!(!actions.manual_import_interactive);
         assert!(!actions.manual_import_direct);
+
+        // A download waiting on an automatic import retry may run it now;
+        // retrying removes nothing, so Scryer need not have grabbed it.
+        let mut waiting = blocked.clone();
+        waiting.tracked_state = Some(TrackedDownloadState::ImportPending);
+        waiting.is_scryer_origin = false;
+        assert!(derive_download_queue_import_actions(&waiting).retry_import);
+        // A download with nothing waiting to import does not.
+        let mut failed = blocked.clone();
+        failed.tracked_state = Some(TrackedDownloadState::FailedPending);
+        assert!(!derive_download_queue_import_actions(&failed).retry_import);
+        let mut untracked = waiting.clone();
+        untracked.download_id = None;
+        assert!(!derive_download_queue_import_actions(&untracked).retry_import);
 
         // A finished download nothing ever imported is what a title overview
         // offers its Manual Import button for.

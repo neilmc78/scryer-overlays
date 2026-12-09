@@ -144,6 +144,7 @@ export type QueueRowPresentation = {
   canDismissImport: boolean;
   canResumeImportTracking: boolean;
   canMarkFailed: boolean;
+  canRetryImport: boolean;
   canInteractiveManualImport: boolean;
   canDirectManualImport: boolean;
 };
@@ -265,6 +266,7 @@ export function deriveQueueRowPresentation(
     canResumeImportTracking:
       !!queueItem.downloadId && actions.resumeImportTracking === true,
     canMarkFailed: actions.markFailed,
+    canRetryImport: actions.retryImport === true,
     canInteractiveManualImport: actions.manualImportInteractive,
     canDirectManualImport: actions.manualImportDirect,
   };

@@ -1393,6 +1393,8 @@ const fr: LocaleDictionary = {
     "L'URL de test doit utiliser HTTP ou HTTPS et ne contenir aucun identifiant.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "Ce téléchargement suivi est en cours de traitement.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "Seul un téléchargement en attente d'importation peut relancer son importation maintenant.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "Le téléchargement suivi est introuvable.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -7765,6 +7767,18 @@ const fr: LocaleDictionary = {
   "queue.markFailedSearchAgain":
     "Bloquer, supprimer les données et relancer la recherche",
   "queue.markFailedOnly": "Bloquer et supprimer les données",
+  "queue.retryImportNow": "Relancer l'importation maintenant",
+  "queue.retryImportSuccess": "Nouvelle tentative d'importation lancée.",
+  "queue.retryImportFailed": "Impossible de relancer l'importation.",
+  "queue.markFailedSearchConfirmTitle":
+    "Bloquer, supprimer les données et relancer la recherche ?",
+  "queue.markFailedSearchConfirmDescription":
+    "La release est ajoutée à la liste de blocage et retirée du client de téléchargement, ses données étant supprimées, puis Scryer recherche une autre release. Cette action est irréversible.",
+  "queue.markFailedOnlyConfirmTitle": "Bloquer et supprimer les données ?",
+  "queue.markFailedOnlyConfirmDescription":
+    "La release est ajoutée à la liste de blocage et retirée du client de téléchargement, ses données étant supprimées. Scryer ne recherche pas de remplacement. Cette action est irréversible.",
+  "queue.markFailedPrivateSeedingWarning":
+    "Ce torrent est encore en partage sur un tracker privé. Supprimer ses données maintenant arrête le partage et peut être considéré comme un hit-and-run.",
   "queue.markFailedSearchSuccess":
     "Blocage et suppression des données demandés ; nouvelle acquisition activée.",
   "queue.markFailedOnlySuccess":

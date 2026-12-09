@@ -1397,6 +1397,8 @@ const pt_BR: LocaleDictionary = {
     "A URL de teste deve usar HTTP ou HTTPS e não pode conter credenciais.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "Este download acompanhado está ocupado em processamento.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "Só um download aguardando importação pode tentar a importação novamente agora.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "O download acompanhado não foi encontrado.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -7716,6 +7718,19 @@ const pt_BR: LocaleDictionary = {
   "queue.markFailedSearchAgain":
     "Adicionar à lista de bloqueio, excluir os dados e buscar novamente",
   "queue.markFailedOnly": "Adicionar à lista de bloqueio e excluir os dados",
+  "queue.retryImportNow": "Tentar importar novamente agora",
+  "queue.retryImportSuccess": "Nova tentativa de importação iniciada.",
+  "queue.retryImportFailed": "Não foi possível tentar a importação novamente.",
+  "queue.markFailedSearchConfirmTitle":
+    "Adicionar à lista de bloqueio, excluir os dados e buscar novamente?",
+  "queue.markFailedSearchConfirmDescription":
+    "O lançamento é adicionado à lista de bloqueio e removido do cliente de download com os dados excluídos; depois o Scryer busca outro lançamento. Isso não pode ser desfeito.",
+  "queue.markFailedOnlyConfirmTitle":
+    "Adicionar à lista de bloqueio e excluir os dados?",
+  "queue.markFailedOnlyConfirmDescription":
+    "O lançamento é adicionado à lista de bloqueio e removido do cliente de download com os dados excluídos. O Scryer não busca um substituto. Isso não pode ser desfeito.",
+  "queue.markFailedPrivateSeedingWarning":
+    "Este torrent ainda está semeando em um tracker privado. Excluir os dados agora interrompe o seeding e pode contar como hit-and-run.",
   "queue.markFailedSearchSuccess":
     "Inclusão na lista de bloqueio e remoção dos dados solicitadas; nova aquisição ativada.",
   "queue.markFailedOnlySuccess":

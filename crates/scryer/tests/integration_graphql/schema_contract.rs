@@ -1008,9 +1008,12 @@ async fn graphql_introspection_schema_census_matches_contract_baseline() {
     // collections from lists add `setPlexCollectionList` and
     // `syncPlexCollections`, ordering them `movePlexCollectionList` and
     // `movePlexCollectionProvider`, their posters `setPlexCollectionPoster`,
-    // and custom logos `uploadPlexCollectionLogo` (local additions): 310->322.
+    // and custom logos `uploadPlexCollectionLogo` (local additions). Running
+    // a download's waiting import now adds `retryDownloadImportNow`:
+    // 310->323.
+    assert!(mutation_field_names.contains(&"retryDownloadImportNow"));
     assert_eq!(
-        mutation_field_count, 322,
+        mutation_field_count, 323,
         "mutation fields: {mutation_field_names:?}"
     );
     // Cross-library transfer (T082, FR-055/FR-056) surfaces destination-title
@@ -1706,17 +1709,19 @@ async fn graphql_introspection_schema_census_matches_contract_baseline() {
     // library, template, counts, validation, preview, the two sample-option
     // types, and the rebuild pass) and four inputs (library, settings,
     // template save, preview); Plex collections from lists add their list
-    // payload; their posters add the design input and the preview payload:
-    // public types 1098->1115, OBJECT 593->605, INPUT_OBJECT 263->268.
+    // payload; their posters add the design input and the preview payload;
+    // retrying a download's import now adds RetryDownloadImportNowInput:
+    // public types 1098->1116, OBJECT 593->605, INPUT_OBJECT 263->269.
     assert!(public_type_names.contains(&"PosterOverlayTemplatePreview"));
     assert!(public_type_names.contains(&"PreviewPosterOverlayTemplateInput"));
     assert!(public_type_names.contains(&"PosterOverlayPass"));
     assert!(public_type_names.contains(&"PlexCollectionList"));
     assert!(public_type_names.contains(&"PlexCollectionPosterInput"));
     assert!(public_type_names.contains(&"PlexCollectionPosterPreview"));
+    assert!(public_type_names.contains(&"RetryDownloadImportNowInput"));
     assert_eq!(
         public_types.len(),
-        1115,
+        1116,
         "public types: {public_type_names:?}"
     );
     // Bad-media reports add MediaIssuePayload and
@@ -1745,7 +1750,7 @@ async fn graphql_introspection_schema_census_matches_contract_baseline() {
     assert!(public_type_names.contains(&"SetLibraryFullHashBackfillInput"));
     // Library numbering adds its switch, preview and pending-choice inputs:
     // INPUT_OBJECT 260->263.
-    assert_eq!(kind_count("INPUT_OBJECT"), 268);
+    assert_eq!(kind_count("INPUT_OBJECT"), 269);
     // The search walk intensity setting adds AcquisitionWalkIntensityValue:
     // ENUM 208->209.
     // Bad-media reports add three report enums and the two report rule

@@ -1397,6 +1397,8 @@ const es: LocaleDictionary = {
     "La URL de prueba debe usar HTTP o HTTPS y no contener credenciales.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "Esta descarga rastreada está ocupada procesándose.",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "Solo una descarga que espera ser importada puede reintentar su importación ahora.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND":
     "No se encontró la descarga rastreada.",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
@@ -7741,6 +7743,18 @@ const es: LocaleDictionary = {
   "queue.markFailedSearchAgain":
     "Bloquear, eliminar los datos y volver a buscar",
   "queue.markFailedOnly": "Bloquear y eliminar los datos",
+  "queue.retryImportNow": "Reintentar la importación ahora",
+  "queue.retryImportSuccess": "Se inició el reintento de la importación.",
+  "queue.retryImportFailed": "No se pudo reintentar la importación.",
+  "queue.markFailedSearchConfirmTitle":
+    "¿Bloquear, eliminar los datos y volver a buscar?",
+  "queue.markFailedSearchConfirmDescription":
+    "El lanzamiento se añade a la lista de bloqueo y se elimina del cliente de descarga junto con sus datos; después Scryer busca otro lanzamiento. Esta acción no se puede deshacer.",
+  "queue.markFailedOnlyConfirmTitle": "¿Bloquear y eliminar los datos?",
+  "queue.markFailedOnlyConfirmDescription":
+    "El lanzamiento se añade a la lista de bloqueo y se elimina del cliente de descarga junto con sus datos. Scryer no busca un reemplazo. Esta acción no se puede deshacer.",
+  "queue.markFailedPrivateSeedingWarning":
+    "Este torrent sigue compartiéndose en un tracker privado. Eliminar sus datos ahora detiene el seeding y puede contar como hit-and-run.",
   "queue.markFailedSearchSuccess":
     "Se solicitó el bloqueo y la eliminación de los datos; readquisición activada.",
   "queue.markFailedOnlySuccess":
