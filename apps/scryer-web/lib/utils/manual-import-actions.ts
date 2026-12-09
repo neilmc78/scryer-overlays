@@ -53,6 +53,7 @@ const NO_IMPORT_ACTIONS: DownloadImportActions = {
   assignTitle: false,
   ignore: false,
   markFailed: false,
+  retryImport: false,
 };
 
 /**

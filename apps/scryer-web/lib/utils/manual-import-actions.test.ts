@@ -79,6 +79,7 @@ test("a payload without server import actions offers nothing", () => {
     assignTitle: false,
     ignore: false,
     markFailed: false,
+    retryImport: false,
   };
 
   assert.deepEqual(downloadImportActions({}), expected);

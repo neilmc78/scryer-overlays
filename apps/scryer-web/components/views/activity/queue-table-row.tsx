@@ -1,17 +1,18 @@
 import { canRetryDownloadPassword } from "@/lib/hooks/use-download-password-retry";
 import { canReleaseHeldSources } from "@/lib/hooks/use-release-held-sources";
 import {
-  ArrowDownToLine,
-  ShieldBan,
+  Ban,
   EyeOff,
   Eye,
   CircleOff,
+  FolderInput,
   Link2,
   PackageOpen,
   Pause,
   Play,
+  Replace,
+  RotateCcw,
   Trash2,
-  XCircle,
 } from "lucide-react";
 import { Fragment, memo, type ReactNode, useLayoutEffect, useRef } from "react";
 
@@ -74,6 +75,7 @@ export type QueueTableRowProps = {
   onToggleExpanded: () => void;
   onPause: () => void;
   onResume: () => void;
+  onRetryImport: () => void;
   onManualImport: () => void;
   onAssignTitle: () => void;
   onIgnore: () => void;
@@ -173,6 +175,7 @@ export const QueueTableRow = memo(function QueueTableRow({
   onToggleExpanded,
   onPause,
   onResume,
+  onRetryImport,
   onManualImport,
   onAssignTitle,
   onIgnore,
@@ -318,6 +321,27 @@ export const QueueTableRow = memo(function QueueTableRow({
                 <Play className="h-6 w-6" />
               </QueueIconAction>
             )}
+            {row.canRetryImport && (
+              <QueueIconAction
+                id={selectorId(
+                  "activity",
+                  activeTab,
+                  "retry-import",
+                  rowSelectorKey,
+                )}
+                className={`h-10 w-10 border border-[var(--scry-success-border-strong)] bg-[var(--scry-success-bg)] text-[var(--scry-success-text)] hover:bg-[var(--scry-success-bg-strong)] ${rowActionVisualClass}`}
+                disabled={isRowFullyBusy}
+                label={t("queue.retryImportNow")}
+                onClick={() => {
+                  if (isActionLoading || isRowBlocked) {
+                    return;
+                  }
+                  onRetryImport();
+                }}
+              >
+                <RotateCcw className="h-5 w-5" aria-hidden="true" />
+              </QueueIconAction>
+            )}
             {(row.canInteractiveManualImport || row.canDirectManualImport) && (
               <QueueIconAction
                 id={selectorId(
@@ -343,7 +367,7 @@ export const QueueTableRow = memo(function QueueTableRow({
                 {isManualImportPending ? (
                   <LoadingMark className="h-5 w-5" />
                 ) : (
-                  <ArrowDownToLine className="h-5 w-5" />
+                  <FolderInput className="h-5 w-5" />
                 )}
               </QueueIconAction>
             )}
@@ -435,38 +459,11 @@ export const QueueTableRow = memo(function QueueTableRow({
                 <PackageOpen className="h-5 w-5" />
               </QueueIconAction>
             )}
-            {row.canMarkFailed && (
-              <QueueIconAction
-                className={`h-10 w-10 border border-[var(--scry-warning-border)] bg-[var(--scry-warning-bg)] text-[var(--scry-warning-text)] hover:bg-[var(--scry-warning-bg-strong)] ${rowActionVisualClass}`}
-                disabled={isRowFullyBusy}
-                label={t("queue.markFailedSearchAgain")}
-                onClick={() => {
-                  if (isActionLoading || isRowBlocked) {
-                    return;
-                  }
-                  onMarkFailedSearchAgain();
-                }}
-              >
-                <ShieldBan className="h-5 w-5" aria-hidden="true" />
-              </QueueIconAction>
-            )}
-            {row.canMarkFailed && (
-              <QueueIconAction
-                className={`h-10 w-10 border border-[var(--scry-danger-border)] bg-[var(--scry-danger-bg)] text-[var(--scry-danger-text)] hover:bg-[var(--scry-danger-bg-strong)] ${rowActionVisualClass}`}
-                disabled={isRowFullyBusy}
-                label={t("queue.markFailedOnly")}
-                onClick={() => {
-                  if (isActionLoading || isRowBlocked) {
-                    return;
-                  }
-                  onMarkFailedOnly();
-                }}
-              >
-                <XCircle className="h-5 w-5" />
-              </QueueIconAction>
-            )}
+            {/* Least to most destructive: removing the entry keeps its
+                data, blocklisting deletes it and searches again, and
+                blocklisting alone deletes it with nothing to replace it. */}
             <QueueIconAction
-              className={`h-10 w-10 border border-[var(--scry-danger-border)] bg-[var(--scry-danger-bg)] text-[var(--scry-danger-text)] hover:bg-[var(--scry-danger-bg-strong)] ${rowActionVisualClass}`}
+              className={`h-10 w-10 border border-border/50 bg-muted/70 text-foreground hover:bg-accent/90 ${rowActionVisualClass}`}
               disabled={isRowFullyBusy}
               id={selectorId("activity", activeTab, "delete", rowSelectorKey)}
               label={t("queue.removeFromDownloader")}
@@ -477,8 +474,50 @@ export const QueueTableRow = memo(function QueueTableRow({
                 onRequestDelete();
               }}
             >
-              <Trash2 className="h-6 w-6" />
+              <Ban className="h-5 w-5" aria-hidden="true" />
             </QueueIconAction>
+            {row.canMarkFailed && (
+              <QueueIconAction
+                id={selectorId(
+                  "activity",
+                  activeTab,
+                  "mark-failed-search-again",
+                  rowSelectorKey,
+                )}
+                className={`h-10 w-10 border border-[var(--scry-warning-border)] bg-[var(--scry-warning-bg)] text-[var(--scry-warning-text)] hover:bg-[var(--scry-warning-bg-strong)] ${rowActionVisualClass}`}
+                disabled={isRowFullyBusy}
+                label={t("queue.markFailedSearchAgain")}
+                onClick={() => {
+                  if (isActionLoading || isRowBlocked) {
+                    return;
+                  }
+                  onMarkFailedSearchAgain();
+                }}
+              >
+                <Replace className="h-5 w-5" aria-hidden="true" />
+              </QueueIconAction>
+            )}
+            {row.canMarkFailed && (
+              <QueueIconAction
+                id={selectorId(
+                  "activity",
+                  activeTab,
+                  "mark-failed-only",
+                  rowSelectorKey,
+                )}
+                className={`h-10 w-10 border border-[var(--scry-danger-border)] bg-[var(--scry-danger-bg)] text-[var(--scry-danger-text)] hover:bg-[var(--scry-danger-bg-strong)] ${rowActionVisualClass}`}
+                disabled={isRowFullyBusy}
+                label={t("queue.markFailedOnly")}
+                onClick={() => {
+                  if (isActionLoading || isRowBlocked) {
+                    return;
+                  }
+                  onMarkFailedOnly();
+                }}
+              >
+                <Trash2 className="h-5 w-5" aria-hidden="true" />
+              </QueueIconAction>
+            )}
           </div>
         </TableCell>
       </TableRow>

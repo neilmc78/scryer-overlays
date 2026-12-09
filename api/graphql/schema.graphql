@@ -6003,6 +6003,10 @@ type DownloadImportActionsPayload {
 	"""
 	markFailed: Boolean!
 	"""
+	Whether the waiting import can be run now instead of at its next automatic retry.
+	"""
+	retryImport: Boolean!
+	"""
 	Whether this blocked warning can be dismissed without changing its client entry.
 	"""
 	dismissImportWarning: Boolean!
@@ -6126,6 +6130,10 @@ enum DownloadQueueActionKindValue {
 	A tracked download was marked failed.
 	"""
 	MARKED_TRACKED_DOWNLOAD_FAILED
+	"""
+	A tracked download's waiting import was set to run now.
+	"""
+	RETRIED_IMPORT_NOW
 	"""
 	A title was assigned to a tracked download.
 	"""
@@ -21246,6 +21254,15 @@ type MutationRoot {
 		input: IgnoreTrackedDownloadInput!
 	): DownloadQueueActionPayload!
 	"""
+	Run a tracked download's waiting import now instead of at its next automatic retry; nothing is removed, blocklisted or deleted. Refusals carry an INTEGRATION_* reason.
+	"""
+	retryDownloadImportNow(
+		"""
+		Download client identity of the download whose import should run now.
+		"""
+		input: RetryDownloadImportNowInput!
+	): DownloadQueueActionPayload!
+	"""
 	Mark a tracked download failed and optionally suppress automatic reacquisition.
 	"""
 	markTrackedDownloadFailed(
@@ -30905,6 +30922,24 @@ type ResumeWantedItemPayload {
 	State-row ID or convergence scope key that was resumed.
 	"""
 	id: ID!
+}
+
+"""
+Identifies a tracked download whose waiting import should run now.
+"""
+input RetryDownloadImportNowInput {
+	"""
+	Download-client ID, or null when the provider identity is sufficient.
+	"""
+	clientId: ID
+	"""
+	Download-client provider type.
+	"""
+	clientType: String!
+	"""
+	Provider-issued download item ID.
+	"""
+	downloadClientItemId: String!
 }
 
 """

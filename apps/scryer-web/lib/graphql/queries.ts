@@ -570,6 +570,7 @@ const DOWNLOAD_QUEUE_ITEM_FIELDS = `
       assignTitle
       ignore
       markFailed
+      retryImport
     }
     seedingState
     seedRatio

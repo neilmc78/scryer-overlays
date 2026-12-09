@@ -1,17 +1,18 @@
 import { canRetryDownloadPassword } from "@/lib/hooks/use-download-password-retry";
 import { canReleaseHeldSources } from "@/lib/hooks/use-release-held-sources";
 import {
-  ArrowDownToLine,
-  ShieldBan,
+  Ban,
   EyeOff,
   Eye,
   CircleOff,
+  FolderInput,
   Link2,
   PackageOpen,
   Pause,
   Play,
+  Replace,
+  RotateCcw,
   Trash2,
-  XCircle,
 } from "lucide-react";
 import { memo } from "react";
 
@@ -59,6 +60,7 @@ export type QueueRowItemProps = {
   onToggleExpanded: () => void;
   onPause: () => void;
   onResume: () => void;
+  onRetryImport: () => void;
   onManualImport: () => void;
   onAssignTitle: () => void;
   onIgnore: () => void;
@@ -88,6 +90,7 @@ export const QueueRowItem = memo(function QueueRowItem({
   onToggleExpanded,
   onPause,
   onResume,
+  onRetryImport,
   onManualImport,
   onAssignTitle,
   onIgnore,
@@ -229,6 +232,30 @@ export const QueueRowItem = memo(function QueueRowItem({
             </span>
           </Button>
         )}
+        {row.canRetryImport && (
+          <Button
+            id={selectorId(
+              "activity",
+              activeTab,
+              "retry-import",
+              rowSelectorKey,
+            )}
+            type="button"
+            size="sm"
+            variant="secondary"
+            className={`flex-1 ${rowActionVisualClass}`}
+            disabled={isRowFullyBusy}
+            onClick={() => {
+              if (isActionLoading || isRowBlocked) {
+                return;
+              }
+              onRetryImport();
+            }}
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            <span>{t("queue.retryImportNow")}</span>
+          </Button>
+        )}
         {(row.canInteractiveManualImport || row.canDirectManualImport) && (
           <Button
             id={selectorId(
@@ -252,7 +279,7 @@ export const QueueRowItem = memo(function QueueRowItem({
             {isManualImportPending ? (
               <LoadingMark className="h-4 w-4" />
             ) : (
-              <ArrowDownToLine className="h-4 w-4" />
+              <FolderInput className="h-4 w-4" />
             )}
             <span>
               {isManualImportPending
@@ -363,46 +390,13 @@ export const QueueRowItem = memo(function QueueRowItem({
             <span>{t("queue.releaseHeldSources")}</span>
           </Button>
         )}
-        {row.canMarkFailed && (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className={`flex-1 ${rowActionVisualClass}`}
-            disabled={isRowFullyBusy}
-            onClick={() => {
-              if (isActionLoading || isRowBlocked) {
-                return;
-              }
-              onMarkFailedSearchAgain();
-            }}
-          >
-            <ShieldBan className="h-4 w-4" aria-hidden="true" />
-            <span>{t("queue.markFailedSearchAgain")}</span>
-          </Button>
-        )}
-        {row.canMarkFailed && (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className={`flex-1 ${rowActionVisualClass}`}
-            disabled={isRowFullyBusy}
-            onClick={() => {
-              if (isActionLoading || isRowBlocked) {
-                return;
-              }
-              onMarkFailedOnly();
-            }}
-          >
-            <XCircle className="h-4 w-4" />
-            <span>{t("queue.markFailedOnly")}</span>
-          </Button>
-        )}
+        {/* Least to most destructive: removing the entry keeps its data,
+            blocklisting deletes it and searches again, and blocklisting
+            alone deletes it with nothing to replace it. */}
         <Button
           type="button"
           size="sm"
-          variant="destructive"
+          variant="secondary"
           id={selectorId("activity", activeTab, "delete", rowSelectorKey)}
           className={`flex-1 ${rowActionVisualClass}`}
           disabled={isRowFullyBusy}
@@ -413,9 +407,57 @@ export const QueueRowItem = memo(function QueueRowItem({
             onRequestDelete();
           }}
         >
-          <Trash2 className="h-4 w-4" />
-          <span>{t("label.delete")}</span>
+          <Ban className="h-4 w-4" aria-hidden="true" />
+          <span>{t("queue.removeFromDownloader")}</span>
         </Button>
+        {row.canMarkFailed && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            id={selectorId(
+              "activity",
+              activeTab,
+              "mark-failed-search-again",
+              rowSelectorKey,
+            )}
+            className={`flex-1 ${rowActionVisualClass}`}
+            disabled={isRowFullyBusy}
+            onClick={() => {
+              if (isActionLoading || isRowBlocked) {
+                return;
+              }
+              onMarkFailedSearchAgain();
+            }}
+          >
+            <Replace className="h-4 w-4" aria-hidden="true" />
+            <span>{t("queue.markFailedSearchAgain")}</span>
+          </Button>
+        )}
+        {row.canMarkFailed && (
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            id={selectorId(
+              "activity",
+              activeTab,
+              "mark-failed-only",
+              rowSelectorKey,
+            )}
+            className={`flex-1 ${rowActionVisualClass}`}
+            disabled={isRowFullyBusy}
+            onClick={() => {
+              if (isActionLoading || isRowBlocked) {
+                return;
+              }
+              onMarkFailedOnly();
+            }}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            <span>{t("queue.markFailedOnly")}</span>
+          </Button>
+        )}
       </div>
     </div>
   );

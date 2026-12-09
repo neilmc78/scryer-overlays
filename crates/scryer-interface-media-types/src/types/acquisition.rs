@@ -1058,6 +1058,8 @@ pub enum DownloadQueueActionKindValue {
     IgnoredTrackedDownload,
     /// A tracked download was marked failed.
     MarkedTrackedDownloadFailed,
+    /// A tracked download's waiting import was set to run now.
+    RetriedImportNow,
     /// A title was assigned to a tracked download.
     AssignedTrackedDownloadTitle,
     /// A tracked download was paused.

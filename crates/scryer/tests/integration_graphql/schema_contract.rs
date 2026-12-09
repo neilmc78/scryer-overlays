@@ -995,8 +995,11 @@ async fn graphql_introspection_schema_census_matches_contract_baseline() {
             "missing mutation {name}"
         );
     }
+    // Running a download's waiting import now adds
+    // `retryDownloadImportNow`: 310->311.
+    assert!(mutation_field_names.contains(&"retryDownloadImportNow"));
     assert_eq!(
-        mutation_field_count, 310,
+        mutation_field_count, 311,
         "mutation fields: {mutation_field_names:?}"
     );
     // Cross-library transfer (T082, FR-055/FR-056) surfaces destination-title
@@ -1688,9 +1691,12 @@ async fn graphql_introspection_schema_census_matches_contract_baseline() {
     ] {
         assert!(public_type_names.contains(&name), "missing type {name}");
     }
+    // Its input, RetryDownloadImportNowInput: public types 1098->1099,
+    // INPUT_OBJECT 263->264.
+    assert!(public_type_names.contains(&"RetryDownloadImportNowInput"));
     assert_eq!(
         public_types.len(),
-        1098,
+        1099,
         "public types: {public_type_names:?}"
     );
     // Bad-media reports add MediaIssuePayload and
@@ -1719,7 +1725,7 @@ async fn graphql_introspection_schema_census_matches_contract_baseline() {
     assert!(public_type_names.contains(&"SetLibraryFullHashBackfillInput"));
     // Library numbering adds its switch, preview and pending-choice inputs:
     // INPUT_OBJECT 260->263.
-    assert_eq!(kind_count("INPUT_OBJECT"), 263);
+    assert_eq!(kind_count("INPUT_OBJECT"), 264);
     // The search walk intensity setting adds AcquisitionWalkIntensityValue:
     // ENUM 208->209.
     // Bad-media reports add three report enums and the two report rule

@@ -75,6 +75,7 @@ export const DASHBOARD_PANEL_RENDERERS: Readonly<
         items={data.importActivity}
         totalCount={data.importActivityTotal}
         busyItemId={data.importActionItemId}
+        onRetryImport={data.onRetryImportItem}
         onImport={data.onImportItem}
         onMarkFailed={data.onMarkImportFailed}
         onRemove={data.onRemoveImportItem}

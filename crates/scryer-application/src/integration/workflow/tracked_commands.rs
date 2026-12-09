@@ -985,6 +985,39 @@ impl AppUseCase {
     }
 }
 impl AppUseCase {
+    /// Run a download's waiting import now instead of at its next automatic
+    /// retry. Nothing is removed, blocklisted or deleted.
+    pub async fn retry_tracked_download_import_now(
+        &self,
+        actor: &User,
+        client_id: Option<&str>,
+        client_type: &str,
+        download_client_item_id: &str,
+    ) -> AppResult<()> {
+        self.require_download_item_permission(
+            actor,
+            client_id,
+            Some(client_type),
+            download_client_item_id,
+            scryer_domain::LibraryPermission::ResolveImports,
+        )
+        .await?;
+        let handle = self
+            .runtime
+            .acquisition
+            .tracked_download_handle
+            .as_ref()
+            .ok_or_else(|| AppError::Repository("tracked download service unavailable".into()))?;
+        handle
+            .retry_import_now(crate::tracked_downloads::tracked_download_id(
+                client_id,
+                client_type,
+                download_client_item_id,
+            ))
+            .await
+    }
+}
+impl AppUseCase {
     pub async fn retry_tracked_download_import(
         &self,
         actor: &User,
@@ -3199,6 +3232,52 @@ async fn handle_tracked_download_command(
                     .await;
             }
             let _ = reply.send(result);
+        }
+        TrackedDownloadCommand::RetryImportNow { id, reply } => {
+            let requested_id = id;
+            let target = resolve_tracked_command_download(tracker, &requested_id);
+            if let Some((id, _)) = &target
+                && tracked_work_in_flight.contains(id)
+            {
+                let _ = reply.send(Err(AppError::validation_refused(
+                    crate::error_reasons::integration::TRACKED_DOWNLOAD_BUSY_PROCESSING,
+                    format!("tracked download {requested_id} is busy processing"),
+                )));
+                return;
+            }
+            let Some(download_id) = target.map(|(_, download_id)| download_id) else {
+                let _ = reply.send(Err(AppError::not_found_reason(
+                    crate::error_reasons::integration::TRACKED_DOWNLOAD_NOT_FOUND,
+                    format!("tracked download {requested_id}"),
+                )));
+                return;
+            };
+            let released = tracker
+                .get_mut_by_download_id(download_id)
+                .is_some_and(|td| td.release_import_retry_wait());
+            if !released {
+                let _ = reply.send(Err(AppError::validation_refused(
+                    crate::error_reasons::integration::TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT,
+                    "Only a download waiting to import can retry its import now.",
+                )));
+                return;
+            }
+            let completed_lookup =
+                crate::completed_download_handler::CompletedDownloadLookup::default();
+            let _ = try_dispatch_tracked_download_background_work(
+                app,
+                actor,
+                tracker,
+                tracked_work_in_flight,
+                tracked_work_result_tx,
+                download_id,
+                &completed_lookup,
+            );
+            let activity_item = tracker
+                .get_by_download_id(download_id)
+                .map(tracked_download_activity_queue_item);
+            publish_runtime_tracked_download_and_activity_item(app, tracker, activity_item).await;
+            let _ = reply.send(Ok(()));
         }
         TrackedDownloadCommand::RetryImport { id, reply } => {
             let requested_id = id;

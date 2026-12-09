@@ -1259,6 +1259,8 @@ const zh_CN: LocaleDictionary = {
     "测试 URL 必须使用 HTTP 或 HTTPS，且不得包含认证信息。",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_BUSY_PROCESSING":
     "此追踪中的下载正在处理中。",
+  "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_AWAITING_IMPORT":
+    "只有等待导入的下载才能立即重试导入。",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_FOUND": "找不到追踪中的下载。",
   "error.reason.INTEGRATION_TRACKED_DOWNLOAD_NOT_IGNORABLE":
     "只有导入被封锁或失败的下载可以忽略。",
@@ -7153,6 +7155,17 @@ const zh_CN: LocaleDictionary = {
   "queue.releaseHeldSourcesPreservedLookupIncomplete": "无法检查所有文件夹",
   "queue.markFailedSearchAgain": "封锁、删除数据并重新搜索",
   "queue.markFailedOnly": "封锁并删除数据",
+  "queue.retryImportNow": "立即重试导入",
+  "queue.retryImportSuccess": "已开始重试导入。",
+  "queue.retryImportFailed": "无法重试导入。",
+  "queue.markFailedSearchConfirmTitle": "封锁、删除数据并重新搜索？",
+  "queue.markFailedSearchConfirmDescription":
+    "此发布资源将被加入封锁列表，并从下载器中移除且删除其数据，随后 Scryer 会搜索其他发布资源。此操作无法撤销。",
+  "queue.markFailedOnlyConfirmTitle": "封锁并删除数据？",
+  "queue.markFailedOnlyConfirmDescription":
+    "此发布资源将被加入封锁列表，并从下载器中移除且删除其数据。Scryer 不会搜索替代资源。此操作无法撤销。",
+  "queue.markFailedPrivateSeedingWarning":
+    "此种子仍在私有 Tracker 上做种。现在删除其数据会停止做种，并可能被视为 H&R（下完就跑）。",
   "queue.markFailedSearchSuccess": "已要求封锁及删除数据；已启用重新搜索。",
   "queue.markFailedOnlySuccess": "已要求封锁及删除数据，不重新搜索。",
   "queue.markFailedFailed": "标记下载失败时发生错误。",
