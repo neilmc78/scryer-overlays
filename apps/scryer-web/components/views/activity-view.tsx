@@ -13,6 +13,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
+import { PageHeader } from "@/components/common/page-header";
 import type { LucideIcon } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -36,9 +37,9 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import {
-  MarkFailedConfirmDialog,
-  type MarkFailedRequest,
-} from "@/components/common/mark-failed-confirm-dialog";
+  DownloadRemovalDialog,
+  MarkFailedSeedingConfirmDialog,
+} from "@/components/common/download-removal-dialog";
 import { QueueRowItem } from "@/components/views/activity/queue-row-item";
 import { QueueTableRow } from "@/components/views/activity/queue-table-row";
 import {
@@ -81,6 +82,7 @@ import {
   type TranslateFn,
 } from "@/lib/utils/activity-utils";
 import { LoadingMark } from "@/components/common/loading-mark";
+import { TABLE_FRAME_CLASS } from "@/lib/utils/panel-styles";
 
 /**
  * Seeding rows are already imported, so only a handful stay on screen; the rest
@@ -103,9 +105,9 @@ type ActivityViewState = {
   queueStale: boolean;
   onVisibleQueueOffsetChange?: (offset: number) => void;
   requestManualImport: (item: DownloadQueueItem) => Promise<void>;
-  requestRetryImport: (item: DownloadQueueItem) => Promise<void>;
   requestAssignTitle: (item: DownloadQueueItem) => Promise<void>;
   requestIgnore: (item: DownloadQueueItem) => Promise<void>;
+  requestRetryImportNow: (item: DownloadQueueItem) => Promise<void>;
   requestSetImportDismissed: (
     item: DownloadQueueItem,
     dismissed: boolean,
@@ -117,7 +119,10 @@ type ActivityViewState = {
   requestIgnoreItems: (items: DownloadQueueItem[]) => Promise<void>;
   requestPause: (item: DownloadQueueItem) => Promise<void>;
   requestResume: (item: DownloadQueueItem) => Promise<void>;
-  requestDelete: (item: DownloadQueueItem) => Promise<void>;
+  requestDelete: (
+    item: DownloadQueueItem,
+    removeData: boolean,
+  ) => Promise<void>;
   requestDeleteItems: (items: DownloadQueueItem[]) => Promise<void>;
   requestCancelActiveImport: (stream: ActiveImportStream) => Promise<void>;
   activeTab: ActivityTab;
@@ -335,9 +340,12 @@ function ActivityTableLoadingMask({ label }: { label: string }) {
 export function ActivityView({
   state,
   operationPanel,
+  runningJobs,
 }: {
   state: ActivityViewState;
   operationPanel?: import("react").ReactNode;
+  /** The long-running jobs, above the downloads. */
+  runningJobs?: import("react").ReactNode;
 }) {
   const t = useTranslate();
   const isMobile = useIsMobile();
@@ -350,9 +358,9 @@ export function ActivityView({
     queueStale,
     onVisibleQueueOffsetChange,
     requestManualImport,
-    requestRetryImport,
     requestAssignTitle,
     requestIgnore,
+    requestRetryImportNow,
     requestSetImportDismissed,
     requestMarkFailed,
     requestIgnoreItems,
@@ -385,9 +393,6 @@ export function ActivityView({
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [deleteConfirmItem, setDeleteConfirmItem] =
     useState<DownloadQueueItem | null>(null);
-  const [markFailedRequest, setMarkFailedRequest] =
-    useState<MarkFailedRequest | null>(null);
-  const [markFailedInProgress, setMarkFailedInProgress] = useState(false);
   const [cancelImportConfirmStream, setCancelImportConfirmStream] =
     useState<ActiveImportStream | null>(null);
   const [cancelImportInProgress, setCancelImportInProgress] = useState(false);
@@ -395,6 +400,11 @@ export function ActivityView({
     DownloadQueueItem[]
   >([]);
   const [deleteInProgress, setDeleteInProgress] = useState(false);
+  const [markFailedConfirm, setMarkFailedConfirm] = useState<{
+    item: DownloadQueueItem;
+    skipReacquire: boolean;
+  } | null>(null);
+  const [markFailedInProgress, setMarkFailedInProgress] = useState(false);
   const [bulkActionInProgress, setBulkActionInProgress] = useState<
     "ignore" | "delete" | null
   >(null);
@@ -436,37 +446,60 @@ export function ActivityView({
     });
   }, []);
 
-  const handleDelete = useCallback(async () => {
-    if (!deleteConfirmItem) return;
-    const rowId = downloadQueueItemIdentityKey(deleteConfirmItem);
-    setRowBusy(rowId, true);
-    setDeleteInProgress(true);
-    try {
-      await requestDelete(deleteConfirmItem);
-    } finally {
-      setDeleteInProgress(false);
-      setRowBusy(rowId, false);
-      setDeleteConfirmItem(null);
-    }
-  }, [deleteConfirmItem, requestDelete, setRowBusy]);
+  const handleDelete = useCallback(
+    async (removeData: boolean) => {
+      if (!deleteConfirmItem) return;
+      const rowId = downloadQueueItemIdentityKey(deleteConfirmItem);
+      setRowBusy(rowId, true);
+      setDeleteInProgress(true);
+      try {
+        await requestDelete(deleteConfirmItem, removeData);
+      } finally {
+        setDeleteInProgress(false);
+        setRowBusy(rowId, false);
+        setDeleteConfirmItem(null);
+      }
+    },
+    [deleteConfirmItem, requestDelete, setRowBusy],
+  );
 
-  const handleMarkFailed = useCallback(async () => {
-    if (!markFailedRequest) return;
-    const { item, skipReacquire } = markFailedRequest;
-    const rowId = downloadQueueItemIdentityKey(item);
+  const runMarkFailed = useCallback(
+    (queueItem: DownloadQueueItem, skipReacquire: boolean) => {
+      const rowId = downloadQueueItemIdentityKey(queueItem);
+      setActionLoadingId(rowId);
+      setRowBusy(rowId, true);
+      return requestMarkFailed(queueItem, skipReacquire).finally(() => {
+        setRowBusy(rowId, false);
+        setActionLoadingId((current) => (current === rowId ? null : current));
+      });
+    },
+    [requestMarkFailed, setRowBusy],
+  );
+
+  // Blocklisting deletes the download and its files at once, so it always
+  // asks first. The dialog adds the seeding warning when one applies.
+  const requestMarkFailedConfirm = useCallback(
+    (queueItem: DownloadQueueItem, skipReacquire: boolean) => {
+      setMarkFailedConfirm({ item: queueItem, skipReacquire });
+    },
+    [],
+  );
+
+  const handleMarkFailedConfirm = useCallback(async () => {
+    if (!markFailedConfirm) return;
     setMarkFailedInProgress(true);
-    setActionLoadingId(rowId);
     try {
-      await requestMarkFailed(item, skipReacquire);
+      await runMarkFailed(
+        markFailedConfirm.item,
+        markFailedConfirm.skipReacquire,
+      );
     } catch {
       // The container already reported the failure.
     } finally {
       setMarkFailedInProgress(false);
-      setRowBusy(rowId, false);
-      setActionLoadingId((current) => (current === rowId ? null : current));
-      setMarkFailedRequest(null);
+      setMarkFailedConfirm(null);
     }
-  }, [markFailedRequest, requestMarkFailed, setRowBusy]);
+  }, [markFailedConfirm, runMarkFailed]);
 
   const handleCancelActiveImport = useCallback(async () => {
     if (!cancelImportConfirmStream) {
@@ -1134,20 +1167,20 @@ export function ActivityView({
             setActionLoadingId((c) => (c === rowId ? null : c));
           });
         },
-        onRetryImport: () => {
-          setActionLoadingId(rowId);
-          setRowBusy(rowId, true);
-          void requestRetryImport(queueItem).finally(() => {
-            setRowBusy(rowId, false);
-            setActionLoadingId((current) =>
-              current === rowId ? null : current,
-            );
-          });
-        },
         onManualImport: () => {
           setRowBusy(rowId, true);
           void requestManualImport(queueItem).finally(() => {
             setRowBusy(rowId, false);
+          });
+        },
+        onRetryImportNow: () => {
+          setActionLoadingId(rowId);
+          setRowBusy(rowId, true);
+          void requestRetryImportNow(queueItem).finally(() => {
+            setRowBusy(rowId, false);
+            setActionLoadingId((current) =>
+              current === rowId ? null : current,
+            );
           });
         },
         onAssignTitle: () => {
@@ -1180,15 +1213,9 @@ export function ActivityView({
           });
         },
         onReleaseHeldSources: () => requestReleaseHeldSources(queueItem),
-        // Both delete the download's data, so they confirm first.
-        onMarkFailedSearchAgain: () => {
-          setRowBusy(rowId, true);
-          setMarkFailedRequest({ item: queueItem, skipReacquire: false });
-        },
-        onMarkFailedOnly: () => {
-          setRowBusy(rowId, true);
-          setMarkFailedRequest({ item: queueItem, skipReacquire: true });
-        },
+        onMarkFailedSearchAgain: () =>
+          requestMarkFailedConfirm(queueItem, false),
+        onMarkFailedOnly: () => requestMarkFailedConfirm(queueItem, true),
         onRequestDelete: () => {
           setRowBusy(rowId, true);
           setDeleteConfirmItem(queueItem);
@@ -1204,10 +1231,11 @@ export function ActivityView({
       requestIgnore,
       requestSetImportDismissed,
       requestManualImport,
-      requestRetryImport,
+      requestMarkFailedConfirm,
       requestPause,
       requestReleaseHeldSources,
       requestResume,
+      requestRetryImportNow,
       rowActionBusy,
       selectedImportItemKeys,
       setRowBusy,
@@ -1466,21 +1494,6 @@ export function ActivityView({
   return (
     <>
       {releaseHeldSourcesDialog}
-      <MarkFailedConfirmDialog
-        request={markFailedRequest}
-        isBusy={markFailedInProgress}
-        idPrefix="activity"
-        onConfirm={handleMarkFailed}
-        onCancel={() => {
-          if (markFailedRequest) {
-            setRowBusy(
-              downloadQueueItemIdentityKey(markFailedRequest.item),
-              false,
-            );
-          }
-          setMarkFailedRequest(null);
-        }}
-      />
       <ConfirmDialog
         open={cancelImportConfirmStream !== null}
         title={t("uiAttr.Cancel_import")}
@@ -1493,15 +1506,16 @@ export function ActivityView({
         onConfirm={handleCancelActiveImport}
         onCancel={() => setCancelImportConfirmStream(null)}
       />
-      <ConfirmDialog
-        open={deleteConfirmItem !== null}
+      <DownloadRemovalDialog
+        item={deleteConfirmItem}
+        itemKey={
+          deleteConfirmItem
+            ? downloadQueueItemIdentityKey(deleteConfirmItem)
+            : null
+        }
         contentId="activity-delete-dialog"
         confirmButtonId="activity-delete-confirm"
         cancelButtonId="activity-delete-cancel"
-        title={t("queue.deleteConfirmTitle")}
-        description={t("queue.deleteConfirmDescription")}
-        confirmLabel={t("queue.removeFromDownloader")}
-        cancelLabel={t("label.cancel")}
         isBusy={deleteInProgress}
         onConfirm={handleDelete}
         onCancel={() => {
@@ -1510,6 +1524,12 @@ export function ActivityView({
           }
           setDeleteConfirmItem(null);
         }}
+      />
+      <MarkFailedSeedingConfirmDialog
+        request={markFailedConfirm}
+        isBusy={markFailedInProgress}
+        onConfirm={handleMarkFailedConfirm}
+        onCancel={() => setMarkFailedConfirm(null)}
       />
       <ConfirmDialog
         open={bulkDeleteConfirmItems.length > 0}
@@ -1527,31 +1547,19 @@ export function ActivityView({
       />
       <div className="min-w-0 flex-1 overflow-y-auto bg-transparent">
         <div className="mx-auto flex min-h-0 w-full max-w-none flex-1 flex-col px-4 py-5 sm:px-6 md:px-[30px] md:py-[26px] md:pb-[60px]">
-          <div className="mb-4 flex items-center gap-1.5 text-[12.5px] text-[var(--scry-faint)]">
-            <span>{t("nav.group.automation")}</span>
-            <ChevronRight className="h-3.5 w-3.5" />
-            <span className="font-semibold text-[var(--scry-accent-text)]">
-              {activeActivityLabel}
-            </span>
-          </div>
-          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-4">
-              <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[13px] border border-[var(--scry-baccent)] bg-[linear-gradient(135deg,rgba(var(--scry-accent-rgb),0.35),rgba(123,91,255,0.22))] text-[var(--scry-accent-text)]">
-                <ActivitySquare className="h-[23px] w-[23px]" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-[25px] font-bold tracking-normal text-[var(--scry-ink2)]">
-                  {activeActivityLabel}
-                </h1>
-              </div>
-            </div>
-          </div>
+          <PageHeader
+            className="mb-3"
+            trail={[t("nav.group.automation")]}
+            icon={ActivitySquare}
+            title={activeActivityLabel}
+          />
           {operationPanel && <div className="mb-6">{operationPanel}</div>}
           <Card
             id={selectorId("activity-view", activeTab)}
-            className="min-h-0 flex-1 rounded-none border-0 bg-transparent shadow-none"
+            className="min-h-0 flex-1 rounded-none border-0 bg-transparent p-0 shadow-none"
           >
             <CardContent className="space-y-3 p-0">
+              {runningJobs}
               {queueError ? (
                 <div
                   role="alert"
@@ -1830,7 +1838,7 @@ export function ActivityView({
                 <div
                   ref={resultsScrollRef}
                   onScroll={handleResultsScroll}
-                  className={`${scrollHeightClass} overflow-y-auto rounded-xl border border-border/60`}
+                  className={`${scrollHeightClass} overflow-y-auto ${TABLE_FRAME_CLASS}`}
                 >
                   <Table overflow="clip" layout="fixed" density="dense">
                     <TableHeader

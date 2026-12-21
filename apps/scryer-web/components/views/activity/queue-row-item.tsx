@@ -1,12 +1,12 @@
 import { canRetryDownloadPassword } from "@/lib/hooks/use-download-password-retry";
 import { canReleaseHeldSources } from "@/lib/hooks/use-release-held-sources";
 import {
-  Ban,
+  ArrowDownToLine,
   EyeOff,
   Eye,
   CircleOff,
-  FolderInput,
   Link2,
+  ListX,
   PackageOpen,
   Pause,
   Play,
@@ -60,8 +60,8 @@ export type QueueRowItemProps = {
   onToggleExpanded: () => void;
   onPause: () => void;
   onResume: () => void;
-  onRetryImport: () => void;
   onManualImport: () => void;
+  onRetryImportNow: () => void;
   onAssignTitle: () => void;
   onIgnore: () => void;
   onSetImportDismissed: () => void;
@@ -90,8 +90,8 @@ export const QueueRowItem = memo(function QueueRowItem({
   onToggleExpanded,
   onPause,
   onResume,
-  onRetryImport,
   onManualImport,
+  onRetryImportNow,
   onAssignTitle,
   onIgnore,
   onSetImportDismissed,
@@ -232,30 +232,6 @@ export const QueueRowItem = memo(function QueueRowItem({
             </span>
           </Button>
         )}
-        {row.canRetryImport && (
-          <Button
-            id={selectorId(
-              "activity",
-              activeTab,
-              "retry-import",
-              rowSelectorKey,
-            )}
-            type="button"
-            size="sm"
-            variant="secondary"
-            className={`flex-1 ${rowActionVisualClass}`}
-            disabled={isRowFullyBusy}
-            onClick={() => {
-              if (isActionLoading || isRowBlocked) {
-                return;
-              }
-              onRetryImport();
-            }}
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span>{t("queue.retryImportNow")}</span>
-          </Button>
-        )}
         {(row.canInteractiveManualImport || row.canDirectManualImport) && (
           <Button
             id={selectorId(
@@ -279,13 +255,37 @@ export const QueueRowItem = memo(function QueueRowItem({
             {isManualImportPending ? (
               <LoadingMark className="h-4 w-4" />
             ) : (
-              <FolderInput className="h-4 w-4" />
+              <ArrowDownToLine className="h-4 w-4" />
             )}
             <span>
               {isManualImportPending
                 ? t("queue.manualImporting")
                 : t("queue.manualImport")}
             </span>
+          </Button>
+        )}
+        {row.canRetryImportNow && (
+          <Button
+            id={selectorId(
+              "activity",
+              activeTab,
+              "retry-import-now",
+              rowSelectorKey,
+            )}
+            type="button"
+            size="sm"
+            variant="secondary"
+            className={`flex-1 ${rowActionVisualClass}`}
+            disabled={isRowFullyBusy}
+            onClick={() => {
+              if (isActionLoading || isRowBlocked) {
+                return;
+              }
+              onRetryImportNow();
+            }}
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            <span>{t("queue.retryImportNow")}</span>
           </Button>
         )}
         {row.canAssignTitle && (
@@ -390,9 +390,8 @@ export const QueueRowItem = memo(function QueueRowItem({
             <span>{t("queue.releaseHeldSources")}</span>
           </Button>
         )}
-        {/* Least to most destructive: removing the entry keeps its data,
-            blocklisting deletes it and searches again, and blocklisting
-            alone deletes it with nothing to replace it. */}
+        {/* Least to most disruptive: the entry only, then a blocklist that
+            searches for a replacement, then one that does not. */}
         <Button
           type="button"
           size="sm"
@@ -407,7 +406,7 @@ export const QueueRowItem = memo(function QueueRowItem({
             onRequestDelete();
           }}
         >
-          <Ban className="h-4 w-4" aria-hidden="true" />
+          <ListX className="h-4 w-4" aria-hidden="true" />
           <span>{t("queue.removeFromDownloader")}</span>
         </Button>
         {row.canMarkFailed && (
@@ -415,12 +414,6 @@ export const QueueRowItem = memo(function QueueRowItem({
             type="button"
             size="sm"
             variant="secondary"
-            id={selectorId(
-              "activity",
-              activeTab,
-              "mark-failed-search-again",
-              rowSelectorKey,
-            )}
             className={`flex-1 ${rowActionVisualClass}`}
             disabled={isRowFullyBusy}
             onClick={() => {
@@ -439,12 +432,6 @@ export const QueueRowItem = memo(function QueueRowItem({
             type="button"
             size="sm"
             variant="destructive"
-            id={selectorId(
-              "activity",
-              activeTab,
-              "mark-failed-only",
-              rowSelectorKey,
-            )}
             className={`flex-1 ${rowActionVisualClass}`}
             disabled={isRowFullyBusy}
             onClick={() => {
