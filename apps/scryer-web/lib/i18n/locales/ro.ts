@@ -9203,6 +9203,7 @@ const ro: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Extragere arhive",
   "settings.pluginCategoryNotification": "Notificare",
   "settings.pluginCategorySubtitleProvider": "Furnizor de subtitrări",
+  "settings.pluginCategoryMetadataProvider": "Furnizor de metadate",
   "settings.pluginOfficialOnly": "Doar oficiale",
   "settings.pluginInstall": "Instalează",
   "settings.pluginInstalling": "Se instalează…",
