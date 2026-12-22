@@ -9,6 +9,7 @@ import {
   Puzzle,
   Replace,
   RotateCcw,
+  Trash2,
   TriangleAlert,
   X,
   Check,
@@ -162,7 +163,7 @@ export type DashboardPanelData = {
   onApproveRequest: (request: DashboardRequest) => void;
   onDismissRequest: (request: DashboardRequest) => void;
   onImportItem: (item: DownloadQueueItem) => void;
-  onMarkImportFailed: (item: DownloadQueueItem) => void;
+  onMarkImportFailed: (item: DownloadQueueItem, skipReacquire: boolean) => void;
   onRetryImportNow: (item: DownloadQueueItem) => void;
   onRemoveImportItem: (item: DownloadQueueItem) => void;
 };
@@ -787,7 +788,7 @@ export function ManualImportsPanel({
   totalCount: number;
   busyItemId: string | null;
   onImport: (item: DownloadQueueItem) => void;
-  onMarkFailed: (item: DownloadQueueItem) => void;
+  onMarkFailed: (item: DownloadQueueItem, skipReacquire: boolean) => void;
   onRetryImportNow: (item: DownloadQueueItem) => void;
   onRemove: (item: DownloadQueueItem) => void;
 }) {
@@ -837,7 +838,7 @@ function ImportActivityRow({
   tier: DashboardTier;
   busy: boolean;
   onImport: (item: DownloadQueueItem) => void;
-  onMarkFailed: (item: DownloadQueueItem) => void;
+  onMarkFailed: (item: DownloadQueueItem, skipReacquire: boolean) => void;
   onRetryImportNow: (item: DownloadQueueItem) => void;
   onRemove: (item: DownloadQueueItem) => void;
 }) {
@@ -931,9 +932,19 @@ function ImportActivityRow({
             tone="delete"
             label={t("queue.markFailedSearchAgain")}
             disabled={busy}
-            onClick={() => onMarkFailed(item)}
+            onClick={() => onMarkFailed(item, false)}
           >
             <Replace className="h-3.5 w-3.5" aria-hidden="true" />
+          </IconButton>
+        ) : null}
+        {presentation.canMarkFailed ? (
+          <IconButton
+            tone="delete"
+            label={t("queue.markFailedOnly")}
+            disabled={busy}
+            onClick={() => onMarkFailed(item, true)}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </IconButton>
         ) : null}
       </span>

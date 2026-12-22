@@ -9121,6 +9121,7 @@ const pl: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Rozpakowywanie archiwów",
   "settings.pluginCategoryNotification": "Powiadomienia",
   "settings.pluginCategorySubtitleProvider": "Dostawca napisów",
+  "settings.pluginCategoryMetadataProvider": "Dostawca metadanych",
   "settings.pluginOfficialOnly": "Tylko oficjalne",
   "settings.pluginInstall": "Zainstaluj",
   "settings.pluginInstalling": "Instalowanie…",

@@ -9219,6 +9219,7 @@ const el: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Αποσυμπίεση αρχείων",
   "settings.pluginCategoryNotification": "Ειδοποίηση",
   "settings.pluginCategorySubtitleProvider": "Πάροχος υποτίτλων",
+  "settings.pluginCategoryMetadataProvider": "Πάροχος μεταδεδομένων",
   "settings.pluginOfficialOnly": "Μόνο επίσημα",
   "settings.pluginInstall": "Εγκατάσταση",
   "settings.pluginInstalling": "Εγκατάσταση…",

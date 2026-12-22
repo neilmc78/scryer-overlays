@@ -126,8 +126,10 @@ export function DashboardContainer() {
     string | null
   >(null);
   const [deleteInProgress, setDeleteInProgress] = React.useState(false);
-  const [markFailedConfirmItem, setMarkFailedConfirmItem] =
-    React.useState<DownloadQueueItem | null>(null);
+  const [markFailedConfirm, setMarkFailedConfirm] = React.useState<{
+    item: DownloadQueueItem;
+    skipReacquire: boolean;
+  } | null>(null);
   const [, executeMarkTrackedDownloadFailed] = useMutation(
     markTrackedDownloadFailedMutation,
   );
@@ -378,7 +380,7 @@ export function DashboardContainer() {
   });
 
   const markImportFailed = React.useCallback(
-    async (item: DownloadQueueItem) => {
+    async (item: DownloadQueueItem, skipReacquire: boolean) => {
       setImportActionItemId(item.id);
       try {
         const result = await executeMarkTrackedDownloadFailed({
@@ -386,7 +388,7 @@ export function DashboardContainer() {
             clientId: item.clientId,
             clientType: item.clientType,
             downloadClientItemId: item.downloadClientItemId,
-            skipReacquire: false,
+            skipReacquire,
           },
         });
         if (result.error) {
@@ -400,9 +402,14 @@ export function DashboardContainer() {
           );
           return;
         }
-        setGlobalStatus(t("queue.markFailedSearchSuccess"), {
-          level: "SUCCESS",
-        });
+        setGlobalStatus(
+          t(
+            skipReacquire
+              ? "queue.markFailedOnlySuccess"
+              : "queue.markFailedSearchSuccess",
+          ),
+          { level: "SUCCESS" },
+        );
         refreshAfterImportAction();
       } finally {
         setImportActionItemId(null);
@@ -675,10 +682,10 @@ export function DashboardContainer() {
     onApproveRequest: (request) => void approveRequest(request),
     onDismissRequest: (request) => void dismissRequest(request),
     onImportItem: (item) => void manualImport.launch(item),
-    onMarkImportFailed: (item) => {
+    onMarkImportFailed: (item, skipReacquire) => {
       // Blocklisting deletes the download and its files at once, so it
       // always asks first.
-      setMarkFailedConfirmItem(item);
+      setMarkFailedConfirm({ item, skipReacquire });
     },
     onRetryImportNow: (item) => void retryImportNow(item),
     onRemoveImportItem: setDeleteConfirmItem,
@@ -715,19 +722,15 @@ export function DashboardContainer() {
         onCancel={() => setDeleteConfirmItem(null)}
       />
       <MarkFailedSeedingConfirmDialog
-        request={
-          markFailedConfirmItem
-            ? { item: markFailedConfirmItem, skipReacquire: false }
-            : null
-        }
-        isBusy={importActionItemId === markFailedConfirmItem?.id}
+        request={markFailedConfirm}
+        isBusy={importActionItemId === markFailedConfirm?.item.id}
         onConfirm={async () => {
-          const item = markFailedConfirmItem;
-          if (!item) return;
-          await markImportFailed(item);
-          setMarkFailedConfirmItem(null);
+          const request = markFailedConfirm;
+          if (!request) return;
+          await markImportFailed(request.item, request.skipReacquire);
+          setMarkFailedConfirm(null);
         }}
-        onCancel={() => setMarkFailedConfirmItem(null)}
+        onCancel={() => setMarkFailedConfirm(null)}
       />
       {manualImport.dialog}
     </>

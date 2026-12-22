@@ -9047,6 +9047,7 @@ const nb: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Arkivutpakking",
   "settings.pluginCategoryNotification": "Varsling",
   "settings.pluginCategorySubtitleProvider": "Undertekstleverandør",
+  "settings.pluginCategoryMetadataProvider": "Metadataleverandør",
   "settings.pluginOfficialOnly": "Bare offisielle",
   "settings.pluginInstall": "Installer",
   "settings.pluginInstalling": "Installerer…",

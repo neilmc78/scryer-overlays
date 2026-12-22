@@ -9064,6 +9064,7 @@ const hu: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Archívumkibontás",
   "settings.pluginCategoryNotification": "Értesítés",
   "settings.pluginCategorySubtitleProvider": "Feliratszolgáltató",
+  "settings.pluginCategoryMetadataProvider": "Metaadat-szolgáltató",
   "settings.pluginOfficialOnly": "Csak hivatalos",
   "settings.pluginInstall": "Telepítés",
   "settings.pluginInstalling": "Telepítés…",
