@@ -73,7 +73,7 @@ fn input_hash_components_cannot_be_shifted_into_each_other() {
 fn template_version_carries_spec_version_and_content_hash() {
     let version = template_version("<svg/>");
     assert!(version.starts_with(&format!("{TEMPLATE_SPEC_VERSION}.{RENDERER_REVISION}:")));
-    assert!(version.ends_with(&blake3_hex(b"<svg/>")));
+    assert!(version.ends_with(&template_digest("<svg/>")));
 }
 
 #[test]
@@ -152,16 +152,15 @@ fn series_aggregate_takes_the_best_value_per_field_across_episodes() {
 }
 
 #[test]
-fn every_distinct_edition_is_listed_primary_first() {
-    let cut = |edition: &str, additional: bool| OverlayMediaFacts {
+fn every_distinct_edition_is_listed_in_file_order() {
+    let cut = |edition: &str| OverlayMediaFacts {
         edition: Some(edition.into()),
-        additional,
         ..facts()
     };
     let fields = OverlayFields::aggregate(&[
-        cut("Theatrical", true),
-        cut("Director's Cut", false),
-        cut("director's cut", false),
+        cut("Director's Cut"),
+        cut("Theatrical"),
+        cut("director's cut"),
         facts(),
     ]);
     assert_eq!(fields.editions, vec!["Director's Cut", "Theatrical"]);
@@ -205,23 +204,23 @@ fn edition_tags_in_file_names_fill_in_unparsed_editions() {
 }
 
 #[test]
-fn additional_versions_add_editions_but_not_quality() {
-    let primary = OverlayMediaFacts {
+fn every_file_adds_its_edition_and_its_quality() {
+    let first = OverlayMediaFacts {
         file_path: Some("/m/Alien 1979 - {edition-Directors Cut}[Bluray-1080p].mkv".into()),
         ..hd_sdr_ac3()
     };
-    let additional = OverlayMediaFacts {
+    let second = OverlayMediaFacts {
         file_path: Some("/m/Alien 1979 - {edition-Theatrical}[Remux-2160p].mkv".into()),
-        additional: true,
         ..uhd_dv_atmos()
     };
-    let fields = OverlayFields::aggregate(&[primary, additional.clone()]);
-    assert_eq!(fields.resolution, Some(OverlayResolution::Hd1080));
-    assert_eq!(fields.hdr, Some(OverlayHdr::Sdr));
+    let fields = OverlayFields::aggregate(&[first.clone(), second.clone()]);
+    assert_eq!(fields.resolution, Some(OverlayResolution::Uhd2160));
     assert_eq!(fields.editions, vec!["Directors Cut", "Theatrical"]);
-    // With no primary file, the additional versions supply quality too.
-    let only_additional = OverlayFields::aggregate(&[additional]);
-    assert_eq!(only_additional.resolution, Some(OverlayResolution::Uhd2160));
+    // The best value does not depend on the order of the files.
+    let reversed = OverlayFields::aggregate(&[second, first]);
+    assert_eq!(reversed.resolution, fields.resolution);
+    assert_eq!(reversed.hdr, fields.hdr);
+    assert_eq!(reversed.audio, fields.audio);
 }
 
 #[test]
@@ -309,6 +308,7 @@ fn sample_values_resolve_through_the_same_vocabulary_as_titles() {
         series_status: None,
         video_codec: None,
         source: None,
+        lifecycle_days_left: None,
     };
     let from_sample = OverlayFields::from_sample(&sample).expect("valid sample");
     let from_title = OverlayFields::aggregate(&[OverlayMediaFacts {
@@ -352,9 +352,50 @@ fn unknown_sample_tokens_and_oversized_editions_are_rejected() {
             edition: Some("x".repeat(MAX_SAMPLE_EDITION_CHARS + 1)),
             ..OverlaySampleValues::default()
         },
+        OverlaySampleValues {
+            lifecycle_days_left: Some(MAX_COUNTDOWN_DAYS + 1),
+            ..OverlaySampleValues::default()
+        },
     ] {
-        assert!(OverlayFields::from_sample(&sample).is_err(), "{sample:?}");
+        let error = OverlayFields::from_sample(&sample).expect_err("refused");
+        assert_eq!(
+            error.validation_reason(),
+            Some(reasons::PREVIEW_SAMPLE_INVALID),
+            "{sample:?}"
+        );
     }
+}
+
+#[test]
+fn a_refused_sample_names_its_field_and_value() {
+    let fact = |error: &crate::AppError, key: &str| {
+        error
+            .refusal_facts()
+            .iter()
+            .find(|fact| fact.key == key)
+            .map(|fact| fact.value.clone())
+    };
+    let text = |value: &str| Some(crate::RefusalFactValue::Text(value.to_string()));
+
+    let unknown = OverlayFields::from_sample(&OverlaySampleValues {
+        audio_channels: Some("9.2".into()),
+        ..OverlaySampleValues::default()
+    })
+    .expect_err("unknown layout");
+    assert_eq!(
+        fact(&unknown, reasons::facts::FIELD),
+        text("audio_channels")
+    );
+    assert_eq!(fact(&unknown, reasons::facts::VALUE), text("9.2"));
+
+    // An oversized edition names the field alone.
+    let oversized = OverlayFields::from_sample(&OverlaySampleValues {
+        edition: Some("x".repeat(MAX_SAMPLE_EDITION_CHARS + 1)),
+        ..OverlaySampleValues::default()
+    })
+    .expect_err("oversized edition");
+    assert_eq!(fact(&oversized, reasons::facts::FIELD), text("edition"));
+    assert_eq!(fact(&oversized, reasons::facts::VALUE), None);
 }
 
 #[test]
@@ -430,10 +471,9 @@ fn only_title_poster_proxy_sources_carry_overlays() {
         crate::ImageProxySourceRecord {
             token: "token".into(),
             upstream_url: Some("https://image.tmdb.org/t/p/w500/a.jpg".into()),
-            owner_type: owner_type.map(str::to_string),
+            owner_type: owner_type.map(|code| crate::ImageProxyOwnerType::from_code(code).unwrap()),
             owner_id: owner_id.map(str::to_string),
-            image_kind: kind.into(),
-            fallback_class: "portrait".into(),
+            image_kind: crate::ImageProxyKind::from_code(kind).unwrap(),
             last_seen_at: chrono::Utc::now(),
         }
     };
@@ -449,6 +489,41 @@ fn only_title_poster_proxy_sources_carry_overlays() {
         source(Some("title"), Some(""), "poster"),
     ] {
         assert_eq!(overlay_title_for_proxy_source(&other), None, "{other:?}");
+    }
+}
+
+#[test]
+fn only_episode_still_proxy_sources_are_served_from_masters() {
+    let source = |owner_type: Option<&str>, owner_id: Option<&str>, kind: &str| {
+        crate::ImageProxySourceRecord {
+            token: "token".into(),
+            upstream_url: Some("https://image.tmdb.org/t/p/w300/a.jpg".into()),
+            owner_type: owner_type.map(|code| crate::ImageProxyOwnerType::from_code(code).unwrap()),
+            owner_id: owner_id.map(str::to_string),
+            image_kind: crate::ImageProxyKind::from_code(kind).unwrap(),
+            last_seen_at: chrono::Utc::now(),
+        }
+    };
+    assert_eq!(
+        super::master_episode_for_proxy_source(&source(
+            Some("episode"),
+            Some("e-1"),
+            "episode_still"
+        )),
+        Some("e-1")
+    );
+    for other in [
+        source(Some("title"), Some("t-1"), "poster"),
+        source(Some("title"), Some("t-1"), "episode_still"),
+        source(Some("episode"), Some("e-1"), "fanart"),
+        source(None, None, "episode_still"),
+        source(Some("episode"), Some(""), "episode_still"),
+    ] {
+        assert_eq!(
+            super::master_episode_for_proxy_source(&other),
+            None,
+            "{other:?}"
+        );
     }
 }
 
@@ -487,19 +562,18 @@ fn video_codec_comes_from_the_probe_then_the_release_name() {
 }
 
 #[test]
-fn a_series_shows_its_most_modern_codec_and_additional_cuts_do_not_count() {
-    let file = |codec: &str, additional: bool| OverlayMediaFacts {
+fn a_series_shows_its_most_modern_codec() {
+    let file = |codec: &str| OverlayMediaFacts {
         video_codec: Some(codec.into()),
-        additional,
         ..facts()
     };
     assert_eq!(
-        OverlayFields::aggregate(&[file("h264", false), file("hevc", false)]).video_codec,
+        OverlayFields::aggregate(&[file("h264"), file("hevc")]).video_codec,
         Some(OverlayVideoCodec::H265)
     );
     assert_eq!(
-        OverlayFields::aggregate(&[file("h264", false), file("av1", true)]).video_codec,
-        Some(OverlayVideoCodec::H264)
+        OverlayFields::aggregate(&[file("h264"), file("av1")]).video_codec,
+        Some(OverlayVideoCodec::Av1)
     );
     for value in OverlayVideoCodec::ALL {
         assert_eq!(OverlayVideoCodec::from_token(value.token()), Some(value));
@@ -507,10 +581,9 @@ fn a_series_shows_its_most_modern_codec_and_additional_cuts_do_not_count() {
 }
 
 #[test]
-fn source_is_the_best_release_source_of_the_primary_files() {
-    let file = |source: &str, additional: bool| OverlayMediaFacts {
+fn source_is_the_best_release_source_of_the_files() {
+    let file = |source: &str| OverlayMediaFacts {
         source_type: Some(source.into()),
-        additional,
         ..facts()
     };
     for (raw, expected) in [
@@ -523,24 +596,21 @@ fn source_is_the_best_release_source_of_the_primary_files() {
         ("BRDISK", OverlaySource::BrDisk),
     ] {
         assert_eq!(
-            OverlayFields::aggregate(&[file(raw, false)]).source,
+            OverlayFields::aggregate(&[file(raw)]).source,
             Some(expected),
             "{raw}"
         );
     }
     assert_eq!(
-        OverlayFields::aggregate(&[file("WEB-DL", false), file("BluRay", false)]).source,
+        OverlayFields::aggregate(&[file("WEB-DL"), file("BluRay")]).source,
         Some(OverlaySource::BluRay)
     );
     assert_eq!(
-        OverlayFields::aggregate(&[file("DVD", false), file("Remux", true)]).source,
-        Some(OverlaySource::Dvd)
+        OverlayFields::aggregate(&[file("DVD"), file("Remux")]).source,
+        Some(OverlaySource::Remux)
     );
-    assert_eq!(
-        OverlayFields::aggregate(&[file("nonsense", false)]).source,
-        None
-    );
-    let values = OverlayFields::aggregate(&[file("BluRay", false)]).template_values();
+    assert_eq!(OverlayFields::aggregate(&[file("nonsense")]).source, None);
+    let values = OverlayFields::aggregate(&[file("BluRay")]).template_values();
     assert_eq!(values["source"], "bluray");
     assert_eq!(values["source_label"], "BLURAY");
     for value in OverlaySource::ALL {
@@ -648,4 +718,177 @@ fn plex_maintenance_hours_hold_work_back_until_they_end() {
     assert_eq!(maintenance_remaining(window(23, 2), at(12, 0)), None);
     // Equal hours mean no window.
     assert_eq!(maintenance_remaining(window(4, 4), at(4, 0)), None);
+}
+
+#[test]
+fn the_countdown_moves_the_input_hash_only_when_the_local_day_changes() {
+    use chrono::{DateTime, Utc};
+    use chrono_tz::America::Denver;
+
+    let at = |value: &str| {
+        DateTime::parse_from_rfc3339(value)
+            .unwrap()
+            .with_timezone(&Utc)
+    };
+    // 08:00 on Tuesday 10 March 2026 in Denver.
+    let due = at("2026-03-10T15:00:00Z");
+    let version = template_version("<svg/>");
+    let hash_at = |now: &str| {
+        let fields = OverlayFields::aggregate(&[hd_sdr_ac3()])
+            .with_countdown(Some(OverlayCountdown::until_in(&Denver, due, at(now))));
+        input_hash("abc", &version, &fields)
+    };
+
+    // 07:00 and 22:00 MST on Saturday 7 March: the same day.
+    assert_eq!(
+        hash_at("2026-03-07T14:00:00Z"),
+        hash_at("2026-03-08T05:00:00Z")
+    );
+    // 01:00 MST on Sunday 8 March: a day later.
+    assert_ne!(
+        hash_at("2026-03-08T05:00:00Z"),
+        hash_at("2026-03-08T08:00:00Z")
+    );
+    // And no countdown at all differs from any countdown.
+    assert_ne!(
+        hash_at("2026-03-07T14:00:00Z"),
+        input_hash("abc", &version, &OverlayFields::aggregate(&[hd_sdr_ac3()]))
+    );
+}
+
+#[test]
+fn countdown_fields_count_whole_local_days() {
+    use chrono::{DateTime, Utc};
+    use chrono_tz::America::Denver;
+
+    let at = |value: &str| {
+        DateTime::parse_from_rfc3339(value)
+            .unwrap()
+            .with_timezone(&Utc)
+    };
+    let due = at("2026-03-10T15:00:00Z");
+    let values = |now: &str| {
+        OverlayFields::default()
+            .with_countdown(Some(OverlayCountdown::until_in(&Denver, due, at(now))))
+            .template_values()
+    };
+    let three = values("2026-03-07T14:00:00Z");
+    assert_eq!(three["lifecycle_days_left"], "3");
+    assert_eq!(three["lifecycle_days_text"], "Leaving in 3 days");
+    assert_eq!(three["lifecycle_date"], "2026-03-10");
+    assert_eq!(
+        values("2026-03-09T15:00:00Z")["lifecycle_days_text"],
+        "Leaving tomorrow"
+    );
+    assert_eq!(
+        values("2026-03-10T20:00:00Z")["lifecycle_days_text"],
+        "Leaving today"
+    );
+    // Past due still reads today until the rule acts.
+    assert_eq!(values("2026-03-12T20:00:00Z")["lifecycle_days_left"], "0");
+
+    let none = OverlayFields::default().template_values();
+    for field in [
+        "lifecycle_days_left",
+        "lifecycle_days_text",
+        "lifecycle_date",
+    ] {
+        assert_eq!(none[field], "", "{field} is empty without a date");
+    }
+}
+
+#[test]
+fn countdown_conditions_accept_only_values_a_title_can_have() {
+    assert!(is_possible_condition_value("lifecycle_days_left", "0"));
+    assert!(is_possible_condition_value("lifecycle_days_left", "9999"));
+    assert!(!is_possible_condition_value("lifecycle_days_left", "10000"));
+    assert!(!is_possible_condition_value("lifecycle_days_left", "01"));
+    assert!(!is_possible_condition_value("lifecycle_days_left", "-1"));
+    assert!(is_possible_condition_value("lifecycle_date", "2026-03-10"));
+    assert!(!is_possible_condition_value("lifecycle_date", "10/03/2026"));
+}
+
+#[test]
+fn a_change_key_follows_the_day_and_the_countdown_template() {
+    let due = OverlayCountdown {
+        date: chrono::NaiveDate::from_ymd_opt(2026, 3, 10).unwrap(),
+        days_left: 3,
+    };
+    let builtin = countdown_version("<svg>built-in</svg>");
+    let own = countdown_version("<svg>own</svg>");
+    assert_eq!(builtin.len(), 12);
+    assert_ne!(builtin, own);
+
+    let key = push_change_key("input", Some(due), &builtin);
+    assert_eq!(key, push_change_key("input", Some(due), &builtin));
+    // Another countdown template or another day pushes again.
+    assert_ne!(key, push_change_key("input", Some(due), &own));
+    let next_day = OverlayCountdown {
+        days_left: 2,
+        ..due
+    };
+    assert_ne!(key, push_change_key("input", Some(next_day), &builtin));
+    assert_ne!(
+        change_key_countdown(&key),
+        change_key_countdown(&push_change_key("input", Some(due), &own))
+    );
+    // An undated copy is known by its input alone, whatever the template.
+    assert_eq!(push_change_key("input", None, &own), "input");
+    assert_eq!(change_key_countdown("input"), None);
+}
+
+#[test]
+fn renders_in_flight_never_exceed_the_cores_or_four() {
+    use super::service::renders_in_flight;
+    assert_eq!(
+        [0, 1, 2, 3, 4, 8, 64].map(renders_in_flight),
+        [1, 1, 2, 3, 4, 4, 4]
+    );
+}
+
+#[test]
+fn a_countdown_copy_saved_during_a_refresh_keeps_the_route_open() {
+    use super::service::CountdownCopies;
+
+    let copy = PosterOverlayState {
+        title_id: "title-1".into(),
+        countdown_only: true,
+        output_hash: Some("out".into()),
+        input_hash: Some(push_change_key(
+            "in",
+            Some(OverlayCountdown {
+                date: chrono::NaiveDate::from_ymd_opt(2031, 1, 10).unwrap(),
+                days_left: 3,
+            }),
+            "v",
+        )),
+        ..PosterOverlayState::default()
+    };
+    let flag = CountdownCopies::default();
+
+    // A refresh reads the store before the pass saves its copy, and stores
+    // its answer after: the copy noted in between keeps the flag up.
+    let read = flag.begin_read();
+    flag.note_saved(std::slice::from_ref(&copy));
+    flag.finish_read(read, false);
+    assert!(flag.may_exist());
+
+    // A refresh with nothing saved meanwhile takes the store's answer.
+    let read = flag.begin_read();
+    flag.finish_read(read, false);
+    assert!(!flag.may_exist());
+
+    // A pass that saves only undated rows does not raise it.
+    flag.note_saved(&[PosterOverlayState {
+        countdown_only: true,
+        output_hash: None,
+        ..copy.clone()
+    }]);
+    assert!(!flag.may_exist());
+
+    // The pass saves after the refresh stored its answer: raised again.
+    let read = flag.begin_read();
+    flag.finish_read(read, false);
+    flag.note_saved(std::slice::from_ref(&copy));
+    assert!(flag.may_exist());
 }

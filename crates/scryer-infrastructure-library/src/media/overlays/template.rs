@@ -1,7 +1,7 @@
 //! Template preprocessing: resolves `data-scryer-if` / `data-scryer-unless`
 //! conditionals and `{{field}}` placeholders, producing plain SVG for resvg.
 //!
-//! The contract is specified in `docs/poster-overlays.md`. Everything here is
+//! This module is the template contract. Everything here is
 //! strict: an unknown field, an unsupported version or a malformed condition
 //! is an error rather than a silently blank badge.
 
@@ -13,9 +13,17 @@ use quick_xml::events::{BytesStart, BytesText, Event};
 use quick_xml::name::QName;
 use quick_xml::{Reader, Writer};
 use scryer_application::overlays::TEMPLATE_SPEC_VERSION;
-use scryer_application::{AppError, AppResult};
+use scryer_application::overlays::reasons;
+use scryer_application::overlays::reasons::facts::{ATTRIBUTE, ELEMENT, VALUE};
+use scryer_application::{AppError, AppResult, RefusalFact};
 
 pub const MAX_TEMPLATE_BYTES: usize = 256 * 1024;
+
+/// The SVG the default episode template ships with, stored as that
+/// template and restored when it is started again: badges for a 1280x720
+/// episode still, kept clear of the bottom band its countdown draws in.
+pub static EPISODE_SHIPPED_TEMPLATE: &str =
+    include_str!("../../../assets/overlays/episode-default.svg");
 
 const VERSION_ATTR: &str = "data-scryer-version";
 const IF_ATTR: &str = "data-scryer-if";
@@ -119,8 +127,7 @@ pub const LOGOS: &[(&str, &str)] = &[
     ),
     // Format logos: single-colour paths with no fill of their own, so they
     // take the `fill` of the `<use>` drawing them (black when it has none):
-    // with `data-scryer-logos`, the colour of the text they replace. See
-    // `logos/formats/NOTICE.txt`.
+    // with `data-scryer-logos`, the colour of the text they replace.
     (
         "dolby-atmos",
         include_str!("../../../assets/overlays/logos/formats/dolby-atmos.svg"),
@@ -166,7 +173,50 @@ use scryer_application::overlays::{
 };
 
 fn invalid(message: impl Into<String>) -> AppError {
-    AppError::Validation(format!("overlay template: {}", message.into()))
+    invalid_on(message, &[])
+}
+
+/// A template refusal that names what it is about: the element, attribute,
+/// value or field, each carried as its own fact beside the sentence.
+fn invalid_on(message: impl Into<String>, facts: &[(&'static str, &str)]) -> AppError {
+    AppError::validation_refused_with_facts(
+        reasons::TEMPLATE_INVALID,
+        format!("overlay template: {}", message.into()),
+        facts
+            .iter()
+            .map(|(key, value)| RefusalFact::new(key, *value))
+            .collect(),
+    )
+}
+
+/// Adds the line and column of byte `offset` in `svg` to a template refusal
+/// that does not carry them yet. Any other error is returned as it is.
+fn located(mut error: AppError, svg: &str, offset: u64) -> AppError {
+    if let AppError::ValidationRefused { reason, facts, .. } = &mut error
+        && *reason == reasons::TEMPLATE_INVALID
+        && !facts.iter().any(|fact| fact.key == reasons::facts::LINE)
+    {
+        let (line, column) = line_and_column(svg, offset);
+        facts.push(RefusalFact::new(reasons::facts::LINE, line.to_string()));
+        facts.push(RefusalFact::new(reasons::facts::COLUMN, column.to_string()));
+    }
+    error
+}
+
+/// The 1-based line and column (in characters) of byte `offset` in `text`.
+pub(crate) fn line_and_column(text: &str, offset: u64) -> (usize, usize) {
+    let mut end = usize::try_from(offset)
+        .unwrap_or(usize::MAX)
+        .min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let before = &text[..end];
+    let line_start = before.rfind('\n').map_or(0, |index| index + 1);
+    (
+        before.matches('\n').count() + 1,
+        before[line_start..].chars().count() + 1,
+    )
 }
 
 /// Resolve conditionals and placeholders against `values`, fitting text
@@ -176,7 +226,7 @@ pub fn preprocess(svg: &str, values: &BTreeMap<&'static str, String>) -> AppResu
 }
 
 /// Resolve conditionals and placeholders against `values`, fitting text
-/// with `measure`.
+/// with `measure`. A refusal carries the line and column it was found at.
 pub fn preprocess_measured(
     svg: &str,
     values: &BTreeMap<&'static str, String>,
@@ -187,6 +237,18 @@ pub fn preprocess_measured(
             "template exceeds {MAX_TEMPLATE_BYTES} bytes"
         )));
     }
+    let mut at = 0;
+    preprocess_events(svg, values, measure, &mut at).map_err(|error| located(error, svg, at))
+}
+
+/// The walk behind [`preprocess_measured`]. `at` holds the byte offset of
+/// the event being handled, or of the malformed XML.
+fn preprocess_events(
+    svg: &str,
+    values: &BTreeMap<&'static str, String>,
+    measure: &dyn TextMeasure,
+    at: &mut u64,
+) -> AppResult<String> {
     let mut reader = Reader::from_str(svg);
     reader.config_mut().trim_text(false);
     let mut writer = Writer::new(Vec::with_capacity(svg.len()));
@@ -198,9 +260,14 @@ pub fn preprocess_measured(
     let mut logos: Vec<&'static str> = Vec::new();
 
     loop {
-        let event = reader
-            .read_event()
-            .map_err(|error| invalid(format!("malformed XML: {error}")))?;
+        *at = reader.buffer_position();
+        let event = match reader.read_event() {
+            Ok(event) => event,
+            Err(error) => {
+                *at = reader.error_position();
+                return Err(invalid(format!("malformed XML: {error}")));
+            }
+        };
         match event {
             Event::Eof => break,
             Event::Start(start) => {
@@ -276,6 +343,33 @@ pub fn preprocess_measured(
     String::from_utf8(writer.into_inner()).map_err(|_| invalid("output is not UTF-8"))
 }
 
+/// Whether a template places any lifecycle field itself, in a condition or
+/// a placeholder. Comments do not count. A template that does is trusted to
+/// show the countdown its own way.
+pub fn uses_lifecycle_fields(svg: &str) -> bool {
+    let mut reader = Reader::from_str(svg);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Eof) | Err(_) => return false,
+            Ok(Event::Start(start) | Event::Empty(start)) => {
+                if start
+                    .attributes()
+                    .flatten()
+                    .any(|attribute| names_lifecycle_field(&attribute.value))
+                {
+                    return true;
+                }
+            }
+            Ok(Event::Text(text)) if names_lifecycle_field(&text) => return true,
+            Ok(_) => {}
+        }
+    }
+}
+
+fn names_lifecycle_field(text: &str) -> bool {
+    text.contains("lifecycle_")
+}
+
 /// Check a template against the contract using empty values, so every
 /// condition and placeholder is parsed at least once.
 pub fn validate(svg: &str) -> AppResult<()> {
@@ -286,12 +380,28 @@ pub fn validate(svg: &str) -> AppResult<()> {
     preprocess(svg, &values)?;
     // Conditions inside skipped subtrees are not evaluated above; walk them
     // explicitly so a typo in a rarely-true branch is still caught.
+    let mut at = 0;
+    validate_events(svg, &values, &mut at).map_err(|error| located(error, svg, at))
+}
+
+/// The walk behind [`validate`]'s second pass; `at` as for
+/// [`preprocess_events`].
+fn validate_events(
+    svg: &str,
+    values: &BTreeMap<&'static str, String>,
+    at: &mut u64,
+) -> AppResult<()> {
     let mut reader = Reader::from_str(svg);
     loop {
-        match reader
-            .read_event()
-            .map_err(|error| invalid(format!("malformed XML: {error}")))?
-        {
+        *at = reader.buffer_position();
+        let event = match reader.read_event() {
+            Ok(event) => event,
+            Err(error) => {
+                *at = reader.error_position();
+                return Err(invalid(format!("malformed XML: {error}")));
+            }
+        };
+        match event {
             Event::Eof => return Ok(()),
             Event::Start(start) | Event::Empty(start) => {
                 stack_layout(&start)?;
@@ -304,7 +414,7 @@ pub fn validate(svg: &str) -> AppResult<()> {
                         attribute.map_err(|error| invalid(format!("bad attribute: {error}")))?;
                     let key = attribute.key.0;
                     if key == IF_ATTR || key == UNLESS_ATTR {
-                        evaluate_condition(&attribute.value, &values)?;
+                        evaluate_condition(&attribute.value, values)?;
                         check_condition_values(&attribute.value)?;
                     } else if key == STACK_ATTR
                         || key == STEP_ATTR
@@ -314,12 +424,12 @@ pub fn validate(svg: &str) -> AppResult<()> {
                     {
                         // Checked together below.
                     } else {
-                        substitute(&attribute.value, &values)?;
+                        substitute(&attribute.value, values)?;
                     }
                 }
             }
             Event::Text(text) => {
-                substitute(&text, &values)?;
+                substitute(&text, values)?;
             }
             _ => {}
         }
@@ -339,25 +449,43 @@ fn check_element(start: &BytesStart<'_>, saw_root: &mut bool) -> AppResult<()> {
         .iter()
         .any(|forbidden| forbidden.eq_ignore_ascii_case(name))
     {
-        return Err(invalid(format!("<{name}> elements are not allowed")));
+        return Err(invalid_on(
+            format!("<{name}> elements are not allowed"),
+            &[(ELEMENT, name)],
+        ));
     }
     if *saw_root {
         return Ok(());
     }
     if name != "svg" {
-        return Err(invalid("the root element must be <svg>"));
+        return Err(invalid_on(
+            "the root element must be <svg>",
+            &[(ELEMENT, name)],
+        ));
     }
     *saw_root = true;
     let version = start
         .try_get_attribute(VERSION_ATTR)
         .map_err(|error| invalid(format!("bad attribute: {error}")))?
-        .ok_or_else(|| invalid(format!("the root <svg> must declare {VERSION_ATTR}")))?;
+        .ok_or_else(|| {
+            invalid_on(
+                format!("the root <svg> must declare {VERSION_ATTR}"),
+                &[(ELEMENT, "svg"), (ATTRIBUTE, VERSION_ATTR)],
+            )
+        })?;
     match version.value.trim().parse::<u32>() {
         Ok(version) if version >= 1 && version <= TEMPLATE_SPEC_VERSION => Ok(()),
-        _ => Err(invalid(format!(
-            "unsupported {VERSION_ATTR} \"{}\"; this build supports 1 to {TEMPLATE_SPEC_VERSION}",
-            version.value
-        ))),
+        _ => Err(invalid_on(
+            format!(
+                "unsupported {VERSION_ATTR} \"{}\"; this build supports 1 to {TEMPLATE_SPEC_VERSION}",
+                version.value
+            ),
+            &[
+                (ELEMENT, "svg"),
+                (ATTRIBUTE, VERSION_ATTR),
+                (VALUE, version.value.as_ref()),
+            ],
+        )),
     }
 }
 
@@ -383,12 +511,19 @@ fn text_fit(start: &BytesStart<'_>) -> AppResult<Option<TextFit>> {
     let lines = attribute(FIT_LINES_ATTR)?;
     let Some(fit) = fit else {
         if lines.is_some() {
-            return Err(invalid(format!("{FIT_LINES_ATTR} needs {FIT_ATTR}")));
+            return Err(invalid_on(
+                format!("{FIT_LINES_ATTR} needs {FIT_ATTR}"),
+                &[(ATTRIBUTE, FIT_LINES_ATTR)],
+            ));
         }
         return Ok(None);
     };
-    if start.local_name().as_ref() != "text" {
-        return Err(invalid(format!("{FIT_ATTR} is only allowed on <text>")));
+    let element = start.local_name();
+    if element.as_ref() != "text" {
+        return Err(invalid_on(
+            format!("{FIT_ATTR} is only allowed on <text>"),
+            &[(ELEMENT, element.as_ref()), (ATTRIBUTE, FIT_ATTR)],
+        ));
     }
     let numbers = fit
         .split([' ', ','])
@@ -397,9 +532,12 @@ fn text_fit(start: &BytesStart<'_>) -> AppResult<Option<TextFit>> {
         .collect::<Option<Vec<_>>>()
         .filter(|numbers| numbers.len() == 4 && numbers[2] > 0.0 && numbers[3] > 0.0)
         .ok_or_else(|| {
-            invalid(format!(
-                "{FIT_ATTR} must be \"x y width height\" with a positive size, not \"{fit}\""
-            ))
+            invalid_on(
+                format!(
+                    "{FIT_ATTR} must be \"x y width height\" with a positive size, not \"{fit}\""
+                ),
+                &[(ELEMENT, "text"), (ATTRIBUTE, FIT_ATTR), (VALUE, &fit)],
+            )
         })?;
     let lines = match lines {
         None => 1,
@@ -408,9 +546,14 @@ fn text_fit(start: &BytesStart<'_>) -> AppResult<Option<TextFit>> {
             .ok()
             .filter(|lines| (1..=MAX_FIT_LINES).contains(lines))
             .ok_or_else(|| {
-                invalid(format!(
-                    "{FIT_LINES_ATTR} must be 1 to {MAX_FIT_LINES}, not \"{lines}\""
-                ))
+                invalid_on(
+                    format!("{FIT_LINES_ATTR} must be 1 to {MAX_FIT_LINES}, not \"{lines}\""),
+                    &[
+                        (ELEMENT, "text"),
+                        (ATTRIBUTE, FIT_LINES_ATTR),
+                        (VALUE, &lines),
+                    ],
+                )
             })?,
     };
     Ok(Some(TextFit {

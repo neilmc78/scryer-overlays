@@ -5,6 +5,7 @@
  * app tokens and an i18n key, so the thresholds and the sorting rules stay in
  * one testable place instead of being re-derived per panel.
  */
+import { scaleByteCount, type ScaledByteCount } from "./byte-size.ts";
 
 export type UsageTag = "none" | "low" | "crit";
 
@@ -68,41 +69,34 @@ export function usagePercent(
   return Math.min(100, (used / total) * 100);
 }
 
-/** Terabytes with one decimal, for figures that must fit a narrow tile. */
-export function formatTerabytes(
+/** Tebibytes with one decimal, for figures that must fit a narrow tile. */
+export function formatTebibytes(
   bytes: number | null | undefined,
 ): string | null {
-  if (
-    bytes === null ||
-    bytes === undefined ||
-    !Number.isFinite(bytes) ||
-    bytes < 0
-  ) {
+  if (bytes === null || bytes === undefined) {
     return null;
   }
-  return (bytes / 1_000_000_000_000).toFixed(1);
+  return (
+    scaleByteCount(bytes, {
+      fractionDigits: 1,
+      minUnit: "TiB",
+      maxUnit: "TiB",
+    })?.value ?? null
+  );
 }
 
-export type FormattedStorageSize = {
-  value: string;
-  unit: "GB" | "TB";
-};
-
+/** GiB below one TiB and TiB from one TiB, with one decimal. */
 export function formatStorageSize(
   bytes: number | null | undefined,
-): FormattedStorageSize | null {
-  if (
-    bytes === null ||
-    bytes === undefined ||
-    !Number.isFinite(bytes) ||
-    bytes < 0
-  ) {
+): ScaledByteCount | null {
+  if (bytes === null || bytes === undefined) {
     return null;
   }
-  if (bytes < 1_000_000_000_000) {
-    return { value: (bytes / 1_000_000_000).toFixed(1), unit: "GB" };
-  }
-  return { value: (bytes / 1_000_000_000_000).toFixed(1), unit: "TB" };
+  return scaleByteCount(bytes, {
+    fractionDigits: 1,
+    minUnit: "GiB",
+    maxUnit: "TiB",
+  });
 }
 
 /**
@@ -205,67 +199,27 @@ export type StorageRootUsage = {
 };
 
 /**
- * The used figure a root's tile shows: the library's own size in that root
- * when the server reported it, otherwise the volume's used figure. The ring
- * and its warning tone always follow how full the volume is.
+ * The two readings of a storage tile's ring, as percentages of the disk.
+ * `diskPercent` is how full the disk is, the tile's main figure, which sets
+ * its warning tone. `folderPercent` is the part of that fullness this root
+ * folder's own files account for, drawn as a second colour inside the same
+ * arc; it never exceeds `diskPercent`, and is null when the server reported
+ * no size for the folder. Both are null when the disk cannot be inspected.
  */
-export function storageTileUsedBytes(root: {
-  usedBytes: number | null;
-  libraryBytes?: number | null;
-}): { usedBytes: number | null; isLibrarySize: boolean } {
-  if (
-    typeof root.libraryBytes === "number" &&
-    Number.isFinite(root.libraryBytes) &&
-    root.libraryBytes >= 0
-  ) {
-    return { usedBytes: root.libraryBytes, isLibrarySize: true };
-  }
-  return { usedBytes: root.usedBytes, isLibrarySize: false };
-}
-
-/**
- * A storage tile's two percentages. `ringPercent` is the root's own share of
- * the drive and fills the ring and its label, since every library on the
- * same drive would otherwise show the same figure; `volumePercent` is how
- * full the drive is and sets the warning colour and tag. Both are `null`
- * when the drive cannot be inspected.
- */
-export function storageTilePercents(root: {
+export function storageRingPercents(root: {
   usedBytes: number | null;
   totalBytes: number | null;
-  libraryBytes?: number | null;
-}): { ringPercent: number | null; volumePercent: number | null } {
-  const volumePercent = usagePercent(root.usedBytes, root.totalBytes);
-  if (volumePercent === null) {
-    return { ringPercent: null, volumePercent: null };
+  rootBytes?: number | null;
+}): { diskPercent: number | null; folderPercent: number | null } {
+  const diskPercent = usagePercent(root.usedBytes, root.totalBytes);
+  if (diskPercent === null) {
+    return { diskPercent: null, folderPercent: null };
   }
+  const own = usagePercent(root.rootBytes, root.totalBytes);
   return {
-    ringPercent: usagePercent(
-      storageTileUsedBytes(root).usedBytes,
-      root.totalBytes,
-    ),
-    volumePercent,
+    diskPercent,
+    folderPercent: own === null ? null : Math.min(own, diskPercent),
   };
-}
-
-/**
- * A library's own size: the sum of its roots' sizes, which add up to its
- * catalog's managed bytes. `null` when no root reported one.
- */
-export function storageLibraryBytes(
-  roots: readonly { libraryBytes?: number | null }[],
-): number | null {
-  let total: number | null = null;
-  for (const root of roots) {
-    if (
-      typeof root.libraryBytes === "number" &&
-      Number.isFinite(root.libraryBytes) &&
-      root.libraryBytes >= 0
-    ) {
-      total = (total ?? 0) + root.libraryBytes;
-    }
-  }
-  return total;
 }
 
 export type StorageLibraryGroup<T extends StorageRootUsage = StorageRootUsage> =

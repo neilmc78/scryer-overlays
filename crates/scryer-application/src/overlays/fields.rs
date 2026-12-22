@@ -3,12 +3,19 @@
 //! hashes that decide whether a poster needs rebuilding.
 //!
 //! Everything here is pure policy. The vocabulary is part of the public
-//! template contract (`docs/poster-overlays.md`): a token may be added, but an
+//! template contract: a token may be added, but an
 //! existing token must never change meaning.
 
 use std::collections::BTreeMap;
 
-use crate::TitleExternalRating;
+use chrono::{DateTime, Days, Local, NaiveDate, TimeZone, Utc};
+
+use super::reasons;
+use crate::helpers::{
+    HashDomain, blake3_identity_hex, blake3_identity_hex_of_bytes, blake3_identity_hex_of_parts,
+};
+use crate::lifecycle_rules::poster_badges::lifecycle_badge_days_left_in;
+use crate::{AppError, AppResult, RefusalFact, TitleExternalRating};
 
 /// Probe and parse facts for one media file, as stored on `media_files`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,9 +41,6 @@ pub struct OverlayMediaFacts {
     /// The file's path; its `{edition-...}` tag names the edition when the
     /// parsed `edition` is empty.
     pub file_path: Option<String>,
-    /// An additional version beside the primary file (another cut in the
-    /// same folder). It contributes its edition, not its quality.
-    pub additional: bool,
 }
 
 impl OverlayMediaFacts {
@@ -758,32 +762,64 @@ pub struct OverlayFields {
     pub hdr: Option<OverlayHdr>,
     pub audio: Option<OverlayAudio>,
     pub audio_channels: Option<String>,
-    /// Every distinct edition present, primary first.
+    /// Every distinct edition present, in file order.
     pub editions: Vec<String>,
     pub series_status: Option<OverlaySeriesStatus>,
     pub video_codec: Option<OverlayVideoCodec>,
     pub source: Option<OverlaySource>,
     /// Displayed score per rating source the title has.
     pub ratings: BTreeMap<OverlayRatingSource, String>,
+    /// The countdown to the date a lifecycle rule will delete the title.
+    pub countdown: Option<OverlayCountdown>,
+}
+
+/// Most days a countdown counts. A date further out shows this many, so a
+/// stray far-future date cannot make a badge unreadably long.
+pub const MAX_COUNTDOWN_DAYS: u32 = 9_999;
+
+/// Whole local calendar days until the earliest date a lifecycle rule will
+/// delete a title, and that date in the host's local time zone, which is
+/// where lifecycle badges count days.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OverlayCountdown {
+    pub date: NaiveDate,
+    /// 0 on the day itself, and for a date already past.
+    pub days_left: u32,
+}
+
+impl OverlayCountdown {
+    /// The countdown to `due_at` as of `now`, counted in local time.
+    pub fn until(due_at: DateTime<Utc>, now: DateTime<Utc>) -> Self {
+        Self::until_in(&Local, due_at, now)
+    }
+
+    /// [`Self::until`] in `tz`.
+    pub fn until_in<Tz: TimeZone>(tz: &Tz, due_at: DateTime<Utc>, now: DateTime<Utc>) -> Self {
+        Self {
+            date: due_at.with_timezone(tz).date_naive(),
+            days_left: lifecycle_badge_days_left_in(tz, due_at, now).min(MAX_COUNTDOWN_DAYS),
+        }
+    }
+
+    /// `Leaving today`, `Leaving tomorrow` or `Leaving in 3 days`.
+    pub fn text(self) -> String {
+        match self.days_left {
+            0 => "Leaving today".to_string(),
+            1 => "Leaving tomorrow".to_string(),
+            days => format!("Leaving in {days} days"),
+        }
+    }
 }
 
 impl OverlayFields {
-    /// Best available value per field across the title's primary files. For
-    /// a series this is the best quality present in any episode.
+    /// Best available value per field across the title's files, whatever
+    /// their role or quality profile. For a series this is the best quality
+    /// present in any episode.
     ///
-    /// Editions come from every file, additional versions included, so a
-    /// folder holding a theatrical cut and a director's cut lists both.
+    /// Editions come from every file, so a folder holding a theatrical cut
+    /// and a director's cut lists both.
     pub fn aggregate(files: &[OverlayMediaFacts]) -> Self {
-        let primary = files
-            .iter()
-            .filter(|facts| !facts.additional)
-            .collect::<Vec<_>>();
-        // A title whose only files are additional still gets quality badges.
-        let quality = if primary.is_empty() {
-            files.iter().collect::<Vec<_>>()
-        } else {
-            primary
-        };
+        let quality = files.iter().collect::<Vec<_>>();
         let resolution = quality
             .iter()
             .copied()
@@ -817,14 +853,9 @@ impl OverlayFields {
         let audio_channels = best_audio
             .and_then(|(_, facts)| facts.audio_channels)
             .and_then(channel_layout);
-        // Primary files first, then additional versions; one entry per
-        // distinct edition.
+        // In file order; one entry per distinct edition.
         let mut editions: Vec<String> = Vec::new();
-        for facts in files
-            .iter()
-            .filter(|facts| !facts.additional)
-            .chain(files.iter().filter(|facts| facts.additional))
-        {
+        for facts in files {
             if let Some(name) = facts.edition_name()
                 && !edition_token(&name).is_empty()
                 && !editions
@@ -844,6 +875,22 @@ impl OverlayFields {
             video_codec,
             source,
             ratings: BTreeMap::new(),
+            countdown: None,
+        }
+    }
+
+    /// Add the lifecycle deletion countdown, when the title has one.
+    pub fn with_countdown(mut self, countdown: Option<OverlayCountdown>) -> Self {
+        self.countdown = countdown;
+        self
+    }
+
+    /// The same fields without the countdown: the part of a copy's key that
+    /// a new day leaves alone. [`push_change_key`] adds the countdown.
+    pub fn without_countdown(&self) -> Self {
+        Self {
+            countdown: None,
+            ..self.clone()
         }
     }
 
@@ -917,6 +964,19 @@ impl OverlayFields {
                 self.ratings.get(&source).cloned().unwrap_or_default(),
             );
         }
+        let countdown = self.countdown;
+        values.insert(
+            "lifecycle_days_left",
+            countdown.map_or_else(String::new, |c| c.days_left.to_string()),
+        );
+        values.insert(
+            "lifecycle_days_text",
+            countdown.map_or_else(String::new, OverlayCountdown::text),
+        );
+        values.insert(
+            "lifecycle_date",
+            countdown.map_or_else(String::new, |c| c.date.format("%Y-%m-%d").to_string()),
+        );
         values
     }
 
@@ -941,6 +1001,7 @@ impl OverlayFields {
             && self.video_codec.is_none()
             && self.source.is_none()
             && self.ratings.is_empty()
+            && self.countdown.is_none()
     }
 }
 
@@ -1013,6 +1074,10 @@ pub fn is_possible_condition_value(field: &str, value: &str) -> bool {
                 })
         }
         "edition" => !value.is_empty() && edition_token(value) == value,
+        "lifecycle_days_left" => value
+            .parse::<u32>()
+            .is_ok_and(|days| days <= MAX_COUNTDOWN_DAYS && days.to_string() == value),
+        "lifecycle_date" => NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok(),
         _ => true,
     }
 }
@@ -1032,26 +1097,45 @@ pub struct OverlaySampleValues {
     pub series_status: Option<String>,
     pub video_codec: Option<String>,
     pub source: Option<String>,
+    /// Days until a lifecycle rule deletes the title; the date is that many
+    /// days from today.
+    pub lifecycle_days_left: Option<u32>,
 }
 
 impl OverlayFields {
     /// Fields for a preview. Unknown tokens are rejected rather than ignored
     /// so the preview never silently differs from what a title would show.
-    pub fn from_sample(sample: &OverlaySampleValues) -> Result<Self, String> {
+    ///
+    /// A refused sample is `PREVIEW_SAMPLE_INVALID`, naming the sample field
+    /// and, for an unknown token or an out-of-range number, the value.
+    pub fn from_sample(sample: &OverlaySampleValues) -> AppResult<Self> {
         fn present(value: &Option<String>) -> Option<&str> {
             value
                 .as_deref()
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
         }
+        fn refused(message: String, field: &str, value: Option<&str>) -> AppError {
+            let mut facts = vec![RefusalFact::new(reasons::facts::FIELD, field)];
+            if let Some(value) = value {
+                facts.push(RefusalFact::new(reasons::facts::VALUE, value));
+            }
+            AppError::validation_refused_with_facts(
+                reasons::PREVIEW_SAMPLE_INVALID,
+                format!("preview sample: {message}"),
+                facts,
+            )
+        }
         fn parse<T>(
             value: &Option<String>,
             field: &str,
             from_token: fn(&str) -> Option<T>,
-        ) -> Result<Option<T>, String> {
+        ) -> AppResult<Option<T>> {
             present(value)
                 .map(|token| {
-                    from_token(token).ok_or_else(|| format!("unknown {field} \"{token}\""))
+                    from_token(token).ok_or_else(|| {
+                        refused(format!("unknown {field} \"{token}\""), field, Some(token))
+                    })
                 })
                 .transpose()
         }
@@ -1060,14 +1144,22 @@ impl OverlayFields {
                 CHANNEL_LAYOUTS
                     .contains(&layout)
                     .then(|| layout.to_string())
-                    .ok_or_else(|| format!("unknown audio_channels \"{layout}\""))
+                    .ok_or_else(|| {
+                        refused(
+                            format!("unknown audio_channels \"{layout}\""),
+                            "audio_channels",
+                            Some(layout),
+                        )
+                    })
             })
             .transpose()?;
         let edition = present(&sample.edition)
             .map(|edition| {
                 if edition.chars().count() > MAX_SAMPLE_EDITION_CHARS {
-                    Err(format!(
-                        "edition must be at most {MAX_SAMPLE_EDITION_CHARS} characters"
+                    Err(refused(
+                        format!("edition must be at most {MAX_SAMPLE_EDITION_CHARS} characters"),
+                        "edition",
+                        None,
                     ))
                 } else {
                     Ok(edition.to_string())
@@ -1105,6 +1197,25 @@ impl OverlayFields {
             )?,
             source: parse(&sample.source, "source", OverlaySource::from_token)?,
             ratings: BTreeMap::new(),
+            countdown: sample
+                .lifecycle_days_left
+                .map(|days| {
+                    if days > MAX_COUNTDOWN_DAYS {
+                        return Err(refused(
+                            format!("lifecycle_days_left must be at most {MAX_COUNTDOWN_DAYS}"),
+                            "lifecycle_days_left",
+                            Some(&days.to_string()),
+                        ));
+                    }
+                    let today = Local::now().date_naive();
+                    Ok(OverlayCountdown {
+                        date: today
+                            .checked_add_days(Days::new(u64::from(days)))
+                            .unwrap_or(today),
+                        days_left: days,
+                    })
+                })
+                .transpose()?,
         })
     }
 }
@@ -1184,6 +1295,9 @@ pub const TEMPLATE_FIELDS: &[&str] = &[
     "edition_label",
     "hdr",
     "hdr_label",
+    "lifecycle_date",
+    "lifecycle_days_left",
+    "lifecycle_days_text",
     "rating_imdb",
     "rating_letterboxd",
     "rating_mdblist",
@@ -1210,8 +1324,35 @@ pub const TEMPLATE_SPEC_VERSION: u32 = 1;
 /// settings, output sizes, font), so every poster rebuilds once.
 pub const RENDERER_REVISION: u32 = 1;
 
-pub fn blake3_hex(bytes: &[u8]) -> String {
-    blake3::hash(bytes).to_hex().to_string()
+/// Digest of an image an overlay is drawn from: an original poster or an
+/// uploaded collection logo.
+pub fn source_digest(bytes: &[u8]) -> String {
+    blake3_identity_hex_of_bytes(HashDomain::PosterOverlaySource, bytes)
+}
+
+/// Digest of a template body.
+pub fn template_digest(svg: &str) -> String {
+    blake3_identity_hex(HashDomain::PosterOverlayTemplate, svg)
+}
+
+/// Digest of a rendered poster the web client is served; its ETag.
+pub fn output_digest(bytes: &[u8]) -> String {
+    blake3_identity_hex_of_bytes(HashDomain::PosterOverlayOutput, bytes)
+}
+
+/// [`output_digest`] of a composite's width, height (little-endian) and
+/// RGBA pixels, without copying the pixels into one buffer first.
+pub fn output_digest_of_pixels(width: u32, height: u32, rgba: &[u8]) -> String {
+    blake3_identity_hex_of_parts(
+        HashDomain::PosterOverlayOutput,
+        &[&width.to_le_bytes(), &height.to_le_bytes(), rgba],
+    )
+}
+
+/// Digest of a poster copy pushed to a media server, kept to tell whether
+/// the server still shows what was sent.
+pub fn pushed_bytes_digest(bytes: &[u8]) -> String {
+    blake3_identity_hex_of_bytes(HashDomain::PosterOverlayPushedBytes, bytes)
 }
 
 /// `template_version` for a template body: the contract version, renderer
@@ -1220,17 +1361,201 @@ pub fn blake3_hex(bytes: &[u8]) -> String {
 pub fn template_version(svg: &str) -> String {
     format!(
         "{TEMPLATE_SPEC_VERSION}.{RENDERER_REVISION}:{}",
-        blake3_hex(svg.as_bytes())
+        template_digest(svg)
     )
 }
 
-/// `blake3(original_hash + template_version + resolved field values)`.
+/// Identity of everything one poster is drawn from. The original's digest
+/// and the template version are hex and dotted digits, so the NUL between
+/// them and the field values cannot be forged by either.
 pub fn input_hash(original_hash: &str, template_version: &str, fields: &OverlayFields) -> String {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(original_hash.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(template_version.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(fields.canonical().as_bytes());
-    hasher.finalize().to_hex().to_string()
+    blake3_identity_hex(
+        HashDomain::PosterOverlayInput,
+        format!(
+            "{original_hash}\0{template_version}\0{}",
+            fields.canonical()
+        ),
+    )
+}
+
+/// Separates a pushed copy's input hash from its countdown in its change
+/// key. Neither an input hash (hex) nor a countdown stamp contains it.
+const COUNTDOWN_KEY_SEPARATOR: char = '+';
+
+/// The date and day count a pushed copy's countdown shows, as its change key
+/// carries them.
+pub fn countdown_stamp(countdown: OverlayCountdown) -> String {
+    format!(
+        "{}.{}",
+        countdown.date.format("%Y-%m-%d"),
+        countdown.days_left
+    )
+}
+
+/// The key a pushed copy is known by: `input_hash`, the identity of
+/// everything drawn but the countdown, and, when there is a countdown, its
+/// date and day count and the [`countdown_version`] of the countdown
+/// template. A new day or another countdown template changes the key and
+/// nothing else; an undated copy's key is its input hash.
+pub fn push_change_key(
+    input_hash: &str,
+    countdown: Option<OverlayCountdown>,
+    countdown_version: &str,
+) -> String {
+    match countdown {
+        Some(countdown) => format!(
+            "{input_hash}{COUNTDOWN_KEY_SEPARATOR}{}.{countdown_version}",
+            countdown_stamp(countdown)
+        ),
+        None => input_hash.to_string(),
+    }
+}
+
+/// The short identity of a countdown template that change keys carry.
+pub fn countdown_version(svg: &str) -> String {
+    let mut digest = template_digest(svg);
+    digest.truncate(COUNTDOWN_VERSION_LEN);
+    digest
+}
+
+/// Hex digits of a countdown template's digest in a change key: enough to
+/// tell one template from the next.
+const COUNTDOWN_VERSION_LEN: usize = 12;
+
+/// The countdown stamp in a change key [`push_change_key`] made, if it has
+/// one.
+pub fn change_key_countdown(change_key: &str) -> Option<&str> {
+    change_key
+        .split_once(COUNTDOWN_KEY_SEPARATOR)
+        .map(|(_, stamp)| stamp)
+}
+
+#[cfg(test)]
+mod output_digest_tests {
+    use super::*;
+
+    /// The digest as the blake3 crate's hasher gave it before the helper
+    /// moved to blake3_scryer_media: domain, separator, then one update per
+    /// part.
+    fn blake3_crate_digest(width: u32, height: u32, rgba: &[u8]) -> String {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"scryer.poster-overlay.output.v1");
+        hasher.update(&[0u8]);
+        hasher.update(&width.to_le_bytes());
+        hasher.update(&height.to_le_bytes());
+        hasher.update(rgba);
+        hasher.finalize().to_hex().to_string()
+    }
+
+    /// Seeded bytes, so a buffer is not one repeated value.
+    fn noise(len: usize) -> Vec<u8> {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect()
+    }
+
+    /// Every stored output hash stays valid: the digest is the one the
+    /// blake3 crate's hasher gave for the same parts, and BLAKE3 of the bytes
+    /// it covers, for an empty, a tiny and a poster-sized composite.
+    #[test]
+    fn the_output_digest_is_unchanged_blake3_of_the_same_bytes() {
+        for (width, height) in [(0_u32, 0_u32), (1, 1), (3, 2), (1000, 1500)] {
+            let rgba = noise(width as usize * height as usize * 4);
+            let digest = output_digest_of_pixels(width, height, &rgba);
+            assert_eq!(
+                digest,
+                blake3_crate_digest(width, height, &rgba),
+                "{width}x{height}"
+            );
+            let mut bytes = b"scryer.poster-overlay.output.v1\0".to_vec();
+            bytes.extend_from_slice(&width.to_le_bytes());
+            bytes.extend_from_slice(&height.to_le_bytes());
+            bytes.extend_from_slice(&rgba);
+            assert_eq!(digest, blake3::hash(&bytes).to_hex().to_string());
+        }
+    }
+
+    /// Throughput of the output digest of a 1000x1500 composite (6,000,008
+    /// bytes after the domain), single thread, each form alternated in one
+    /// process: the blake3 crate's hasher as the shared helper fed it before,
+    /// the blake3 crate one-shot over the same bytes in one buffer,
+    /// `output_digest_of_pixels`, and blake3_scryer_media one-shot; then
+    /// both crates' `update_rayon` on Rayon's global pool as a data point.
+    /// Run with `--cargo-profile release-thin --run-ignored only
+    /// --no-capture`.
+    #[test]
+    #[ignore = "measurement"]
+    fn measure_output_digest_throughput() {
+        const ROUNDS: usize = 41;
+        let (width, height) = (1000_u32, 1500_u32);
+        let rgba = noise(width as usize * height as usize * 4);
+        let mut whole = b"scryer.poster-overlay.output.v1\0".to_vec();
+        whole.extend_from_slice(&width.to_le_bytes());
+        whole.extend_from_slice(&height.to_le_bytes());
+        whole.extend_from_slice(&rgba);
+        let hashed = (width as usize * height as usize * 4 + 8) as f64;
+        let forms: [(&str, &dyn Fn() -> String); 6] = [
+            ("before: blake3 crate Hasher, helper call shape", &|| {
+                blake3_crate_digest(width, height, &rgba)
+            }),
+            ("blake3::hash one-shot, one buffer", &|| {
+                blake3::hash(&whole).to_hex().to_string()
+            }),
+            (
+                "after: output_digest_of_pixels (blake3_scryer_media Hasher)",
+                &|| output_digest_of_pixels(width, height, &rgba),
+            ),
+            ("blake3_scryer_media::hash one-shot, one buffer", &|| {
+                blake3_scryer_media::hash(&whole).to_hex().to_string()
+            }),
+            ("blake3 Hasher::update_rayon, global pool", &|| {
+                blake3::Hasher::new()
+                    .update_rayon(&whole)
+                    .finalize()
+                    .to_hex()
+                    .to_string()
+            }),
+            (
+                "blake3_scryer_media Hasher::update_rayon, global pool",
+                &|| {
+                    blake3_scryer_media::Hasher::new()
+                        .update_rayon(&whole)
+                        .finalize()
+                        .to_hex()
+                        .to_string()
+                },
+            ),
+        ];
+        let expected = forms[0].1();
+        let mut samples = vec![Vec::new(); forms.len()];
+        for _ in 0..ROUNDS {
+            for (index, (_, form)) in forms.iter().enumerate() {
+                let clock = std::time::Instant::now();
+                let digest = std::hint::black_box(form());
+                samples[index].push(clock.elapsed().as_secs_f64() * 1000.0);
+                assert_eq!(digest, expected);
+            }
+        }
+        eprintln!(
+            "{} bytes hashed after the domain; {ROUNDS} rounds alternated; global pool {} threads",
+            hashed as u64,
+            std::thread::available_parallelism().map_or(0, usize::from)
+        );
+        for ((label, _), mut samples) in forms.iter().zip(samples) {
+            samples.sort_by(f64::total_cmp);
+            let (min, median) = (samples[0], samples[samples.len() / 2]);
+            eprintln!(
+                "  {label}: min {min:.3} ms, median {median:.3} ms, {:.2} GB/s at the median, \
+                 {:.2} min per 200,000",
+                hashed / median / 1e6,
+                median * 200_000.0 / 60_000.0
+            );
+        }
+    }
 }

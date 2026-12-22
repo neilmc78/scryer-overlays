@@ -1,10 +1,10 @@
 import * as React from "react";
 import {
+  ArrowDownToLine,
   ArrowUp,
-  Ban,
   FileVideo,
-  FolderInput,
   Hourglass,
+  ListX,
   Pencil,
   Puzzle,
   Replace,
@@ -64,6 +64,7 @@ import type {
   DashboardPluginUpdate,
   DashboardRequest,
   DashboardStorageRoot,
+  StorageCapacityCaveat,
   DownloadQueueItem,
   Facet,
 } from "@/lib/types";
@@ -81,11 +82,9 @@ import {
   formatCompactAge,
   formatCompactCountdown,
   formatStorageSize,
-  formatTerabytes,
+  formatTebibytes,
   groupStorageRootsByLibrary,
-  storageLibraryBytes,
-  storageTilePercents,
-  storageTileUsedBytes,
+  storageRingPercents,
   isProviderCoolingDown,
   isProviderErroring,
   summarizeIndexerHealth,
@@ -163,9 +162,9 @@ export type DashboardPanelData = {
   importActionItemId: string | null;
   onApproveRequest: (request: DashboardRequest) => void;
   onDismissRequest: (request: DashboardRequest) => void;
-  onRetryImportItem: (item: DownloadQueueItem) => void;
   onImportItem: (item: DownloadQueueItem) => void;
   onMarkImportFailed: (item: DownloadQueueItem, skipReacquire: boolean) => void;
+  onRetryImportNow: (item: DownloadQueueItem) => void;
   onRemoveImportItem: (item: DownloadQueueItem) => void;
 };
 
@@ -442,9 +441,13 @@ function PluginUpdateStrip({
 
 // ── Stats ───────────────────────────────────────────────────────────────────
 
+// Two across puts the library tile on a row of its own, so the other two
+// share the next row instead of one sitting alone.
+const TWO_STATS_COLUMNS = "grid-cols-2 [&>:first-child]:col-span-2";
+
 const STATS_COLUMNS: Record<DashboardTier, string> = {
   compact: "grid-cols-1",
-  regular: "grid-cols-2",
+  regular: TWO_STATS_COLUMNS,
   expanded: "grid-cols-[1.25fr_1fr_1fr]",
 };
 
@@ -452,8 +455,7 @@ const STATS_COLUMNS: Record<DashboardTier, string> = {
  * The full-width panel at SM (701 to 1240px) keeps the old dashboard's extra
  * step: two tiles across, then all three from a 1081px viewport.
  */
-const SM_FULL_WIDTH_STATS_COLUMNS =
-  "grid-cols-2 min-[1081px]:grid-cols-[1.25fr_1fr_1fr]";
+const SM_FULL_WIDTH_STATS_COLUMNS = `${TWO_STATS_COLUMNS} min-[1081px]:grid-cols-[1.25fr_1fr_1fr] min-[1081px]:[&>:first-child]:col-span-1`;
 
 /**
  * The three stat tiles as one panel. How many sit side by side follows the
@@ -775,9 +777,9 @@ export function ManualImportsPanel({
   items,
   totalCount,
   busyItemId,
-  onRetryImport,
   onImport,
   onMarkFailed,
+  onRetryImportNow,
   onRemove,
   tier,
 }: {
@@ -785,9 +787,9 @@ export function ManualImportsPanel({
   items: DownloadQueueItem[];
   totalCount: number;
   busyItemId: string | null;
-  onRetryImport: (item: DownloadQueueItem) => void;
   onImport: (item: DownloadQueueItem) => void;
   onMarkFailed: (item: DownloadQueueItem, skipReacquire: boolean) => void;
+  onRetryImportNow: (item: DownloadQueueItem) => void;
   onRemove: (item: DownloadQueueItem) => void;
 }) {
   const t = useTranslate();
@@ -811,9 +813,9 @@ export function ManualImportsPanel({
               item={item}
               tier={tier}
               busy={busyItemId === item.id}
-              onRetryImport={onRetryImport}
               onImport={onImport}
               onMarkFailed={onMarkFailed}
+              onRetryImportNow={onRetryImportNow}
               onRemove={onRemove}
             />
           ))}
@@ -827,17 +829,17 @@ function ImportActivityRow({
   item,
   tier,
   busy,
-  onRetryImport,
   onImport,
   onMarkFailed,
+  onRetryImportNow,
   onRemove,
 }: {
   item: DownloadQueueItem;
   tier: DashboardTier;
   busy: boolean;
-  onRetryImport: (item: DownloadQueueItem) => void;
   onImport: (item: DownloadQueueItem) => void;
   onMarkFailed: (item: DownloadQueueItem, skipReacquire: boolean) => void;
+  onRetryImportNow: (item: DownloadQueueItem) => void;
   onRemove: (item: DownloadQueueItem) => void;
 }) {
   const t = useTranslate();
@@ -896,17 +898,6 @@ function ImportActivityRow({
         <AgeLabel isoDate={item.queuedAt ?? item.lastUpdatedAt} />
       )}
       <span className="flex shrink-0 items-center gap-1">
-        {/* Least to most destructive, left to right. */}
-        {presentation.canRetryImport ? (
-          <IconButton
-            tone="accent"
-            label={t("queue.retryImportNow")}
-            disabled={busy}
-            onClick={() => onRetryImport(item)}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          </IconButton>
-        ) : null}
         {presentation.canInteractiveManualImport ||
         presentation.canDirectManualImport ? (
           <IconButton
@@ -915,7 +906,17 @@ function ImportActivityRow({
             disabled={busy}
             onClick={() => onImport(item)}
           >
-            <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
+            <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+          </IconButton>
+        ) : null}
+        {presentation.canRetryImportNow ? (
+          <IconButton
+            tone="neutral"
+            label={t("queue.retryImportNow")}
+            disabled={busy}
+            onClick={() => onRetryImportNow(item)}
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           </IconButton>
         ) : null}
         <IconButton
@@ -924,27 +925,27 @@ function ImportActivityRow({
           disabled={busy}
           onClick={() => onRemove(item)}
         >
-          <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+          <ListX className="h-3.5 w-3.5" aria-hidden="true" />
         </IconButton>
         {presentation.canMarkFailed ? (
-          <>
-            <IconButton
-              tone="upgrade"
-              label={t("queue.markFailedSearchAgain")}
-              disabled={busy}
-              onClick={() => onMarkFailed(item, false)}
-            >
-              <Replace className="h-3.5 w-3.5" aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              tone="delete"
-              label={t("queue.markFailedOnly")}
-              disabled={busy}
-              onClick={() => onMarkFailed(item, true)}
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            </IconButton>
-          </>
+          <IconButton
+            tone="delete"
+            label={t("queue.markFailedSearchAgain")}
+            disabled={busy}
+            onClick={() => onMarkFailed(item, false)}
+          >
+            <Replace className="h-3.5 w-3.5" aria-hidden="true" />
+          </IconButton>
+        ) : null}
+        {presentation.canMarkFailed ? (
+          <IconButton
+            tone="delete"
+            label={t("queue.markFailedOnly")}
+            disabled={busy}
+            onClick={() => onMarkFailed(item, true)}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </IconButton>
         ) : null}
       </span>
     </li>
@@ -1698,7 +1699,7 @@ export function StoragePanel({
             >
               <h3 className="flex min-w-0 items-baseline gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--scry-muted2)]">
                 <span className="min-w-0 truncate">{group.libraryName}</span>
-                <StorageLibrarySize roots={group.roots} />
+                <StorageLibrarySize root={group.roots[0]} />
               </h3>
               <div className="flex flex-wrap gap-2">
                 {group.roots.map((root) => (
@@ -1733,12 +1734,12 @@ export function StoragePanel({
 
 /** A library's own size beside its heading, when the server reported it. */
 function StorageLibrarySize({
-  roots,
+  root,
 }: {
-  roots: readonly DashboardStorageRoot[];
+  root: DashboardStorageRoot | undefined;
 }) {
   const t = useTranslate();
-  const size = formatStorageSize(storageLibraryBytes(roots));
+  const size = formatStorageSize(root?.libraryBytes);
   if (!size) {
     return null;
   }
@@ -1751,6 +1752,11 @@ function StorageLibrarySize({
   );
 }
 
+/** The sentence shown for each reason a root's figures may be another disk's. */
+const STORAGE_CAVEAT_KEYS: Record<StorageCapacityCaveat, string> = {
+  DOCKER_DESKTOP_FILE_SHARE: "dashboard.storageCaveatDockerDesktop",
+};
+
 function StorageRootTile({
   libraryName,
   root,
@@ -1762,32 +1768,44 @@ function StorageRootTile({
   compact: boolean;
 }) {
   const t = useTranslate();
-  // The drive's fullness drives the warning colour and tag; the ring and its
-  // percentage show this root's own share, since every library on the same
-  // drive would otherwise show the same figure.
-  const { ringPercent: percent, volumePercent } = storageTilePercents(root);
-  const { tone, tag } = usageTone(volumePercent ?? 0);
+  // The disk's fullness is the tile's reading: the percentage, the tone and
+  // the filled arc. The folder's own files are shown as their part of it.
+  const { diskPercent: percent, folderPercent } = storageRingPercents(root);
+  const { tone, tag } = usageTone(percent ?? 0);
   const toneStyle = usageToneStyle(tone);
   const tagTone = percent === null ? null : usageTagBadgeTone(tag);
   const tagKey = percent === null ? null : usageTagLabelKey(tag);
-  const shownUsed = storageTileUsedBytes(root);
-  const usedTb = formatTerabytes(shownUsed.usedBytes);
-  const totalTb = formatTerabytes(root.totalBytes);
-  const usageHint = shownUsed.isLibrarySize
-    ? t("dashboard.storageLibraryUsageHint", {
-        library: usedTb ?? "—",
-        used: formatTerabytes(root.usedBytes) ?? "—",
-      })
-    : undefined;
+  const usedTib = formatTebibytes(root.usedBytes);
+  const totalTib = formatTebibytes(root.totalBytes);
+  const folderColor = facetPillStyle(root.facet).color;
+  const folderSize =
+    folderPercent === null ? null : formatStorageSize(root.rootBytes);
+  const ringHint =
+    percent === null || folderPercent === null
+      ? undefined
+      : t("dashboard.storageRingHint", {
+          disk: Math.round(percent),
+          folder: Math.round(folderPercent),
+        });
   const freeStorage =
     root.usedBytes !== null && root.totalBytes !== null
       ? formatStorageSize(Math.max(0, root.totalBytes - root.usedBytes))
       : null;
   const Icon = facetById(root.facet)?.icon;
+  const caveatKey = root.capacityCaveat
+    ? STORAGE_CAVEAT_KEYS[root.capacityCaveat]
+    : undefined;
+  const caveat = caveatKey ? t(caveatKey) : null;
 
   return (
     <div className="flex min-w-0 flex-[1_1_196px] items-center gap-2 rounded-lg border border-border px-2 py-1.5">
-      <StorageUsageRing percent={percent} />
+      <span className="flex shrink-0" title={ringHint}>
+        <StorageUsageRing
+          percent={percent}
+          folderPercent={folderPercent}
+          folderColor={folderColor}
+        />
+      </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span
@@ -1796,6 +1814,21 @@ function StorageRootTile({
           >
             {root.path}
           </span>
+          {caveat ? (
+            <span
+              className="shrink-0"
+              role="img"
+              aria-label={caveat}
+              title={caveat}
+              data-testid="storage-capacity-caveat"
+            >
+              <TriangleAlert
+                className="h-3 w-3"
+                style={{ color: "var(--scry-warning-text)" }}
+                aria-hidden="true"
+              />
+            </span>
+          ) : null}
           {tagTone && tagKey ? (
             <Badge tone={tagTone} className="shrink-0 px-1 py-0 text-[9px]">
               {t(tagKey)}
@@ -1816,23 +1849,31 @@ function StorageRootTile({
               {Icon ? (
                 <Icon
                   className="h-2.5 w-2.5"
-                  style={{ color: facetPillStyle(root.facet).color }}
+                  style={{ color: folderColor }}
                   aria-hidden="true"
                 />
               ) : null}
               <span className="max-w-[90px] truncate">{libraryName}</span>
             </span>
+            {folderSize ? (
+              <span
+                className="shrink-0 tabular-nums"
+                style={{ color: folderColor }}
+                data-testid="storage-root-size"
+              >
+                {t("dashboard.storageRootSize", {
+                  size: `${folderSize.value} ${folderSize.unit}`,
+                })}
+              </span>
+            ) : null}
             {percent === null ? (
               <span>{t("dashboard.storageUnavailable")}</span>
             ) : (
               <>
-                <span
-                  className="min-w-0 truncate tabular-nums"
-                  title={usageHint}
-                >
+                <span className="min-w-0 truncate tabular-nums">
                   {t("dashboard.storageUsage", {
-                    used: usedTb ?? "—",
-                    total: totalTb ?? "—",
+                    used: usedTib ?? "—",
+                    total: totalTib ?? "—",
                   })}
                 </span>
                 <span

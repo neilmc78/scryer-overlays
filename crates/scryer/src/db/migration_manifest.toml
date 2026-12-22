@@ -4647,120 +4647,154 @@ engine = "postgres"
 scope = "all"
 
 [[migration]]
-version = 9001
-description = "poster overlays"
+version = 377
+description = "release 0.23.4"
 checksum_algo = "blake3"
 
 [[migration.steps]]
 kind = "sql"
-file = "migrations/9001_poster_overlays.sql"
+file = "migrations/0377_release_0_23_4.sql"
 engine = "sqlite"
 scope = "all"
 
 [[migration.steps]]
 kind = "sql"
-file = "postgres/migrations/9001_poster_overlays.sql"
+file = "postgres/migrations/0377_release_0_23_4.sql"
 engine = "postgres"
 scope = "all"
 
 [[migration]]
-version = 9002
-description = "plex list collections"
+version = 378
+description = "job run failure dismissal"
 checksum_algo = "blake3"
 
 [[migration.steps]]
 kind = "sql"
-file = "migrations/9002_plex_list_collections.sql"
+file = "migrations/0378_job_run_failure_dismissal.sql"
 engine = "sqlite"
 scope = "all"
 
 [[migration.steps]]
 kind = "sql"
-file = "postgres/migrations/9002_plex_list_collections.sql"
+file = "postgres/migrations/0378_job_run_failure_dismissal.sql"
 engine = "postgres"
 scope = "all"
 
 [[migration]]
-version = 9003
-description = "plex collection order"
+version = 379
+description = "terminal palette"
 checksum_algo = "blake3"
 
 [[migration.steps]]
 kind = "sql"
-file = "migrations/9003_plex_collection_order.sql"
+file = "migrations/0379_terminal_palette.sql"
 engine = "sqlite"
 scope = "all"
 
 [[migration.steps]]
 kind = "sql"
-file = "postgres/migrations/9003_plex_collection_order.sql"
+file = "postgres/migrations/0379_terminal_palette.sql"
 engine = "postgres"
 scope = "all"
 
 [[migration]]
-version = 9004
-description = "plex collection posters"
+version = 380
+description = "ui style"
 checksum_algo = "blake3"
 
 [[migration.steps]]
 kind = "sql"
-file = "migrations/9004_plex_collection_posters.sql"
+file = "migrations/0380_ui_style.sql"
 engine = "sqlite"
 scope = "all"
 
 [[migration.steps]]
 kind = "sql"
-file = "postgres/migrations/9004_plex_collection_posters.sql"
+file = "postgres/migrations/0380_ui_style.sql"
 engine = "postgres"
 scope = "all"
 
 [[migration]]
-version = 9005
-description = "plex collection custom logos"
+version = 381
+description = "honeycomb palettes"
 checksum_algo = "blake3"
 
 [[migration.steps]]
 kind = "sql"
-file = "migrations/9005_plex_collection_custom_logos.sql"
+file = "migrations/0381_honeycomb_palettes.sql"
 engine = "sqlite"
 scope = "all"
 
 [[migration.steps]]
 kind = "sql"
-file = "postgres/migrations/9005_plex_collection_custom_logos.sql"
+file = "postgres/migrations/0381_honeycomb_palettes.sql"
 engine = "postgres"
 scope = "all"
 
 [[migration]]
-version = 9006
-description = "silo poster push"
+version = 382
+description = "title artworks"
 checksum_algo = "blake3"
 
 [[migration.steps]]
 kind = "sql"
-file = "migrations/9006_silo_poster_push.sql"
+file = "migrations/0382_title_artworks.sql"
 engine = "sqlite"
 scope = "all"
 
 [[migration.steps]]
 kind = "sql"
-file = "postgres/migrations/9006_silo_poster_push.sql"
+file = "postgres/migrations/0382_title_artworks.sql"
 engine = "postgres"
 scope = "all"
 
 [[migration]]
-version = 9007
-description = "poster push server kind"
+version = 383
+description = "subtitle sync threshold default"
 checksum_algo = "blake3"
 
 [[migration.steps]]
 kind = "sql"
-file = "migrations/9007_poster_push_server_kind.sql"
+file = "migrations/0383_subtitle_sync_threshold_default.sql"
 engine = "sqlite"
 scope = "all"
 
 [[migration.steps]]
 kind = "sql"
-file = "postgres/migrations/9007_poster_push_server_kind.sql"
+file = "postgres/migrations/0383_subtitle_sync_threshold_default.sql"
+engine = "postgres"
+scope = "all"
+
+[[migration]]
+version = 384
+description = "arr compatibility ids and commands"
+checksum_algo = "blake3"
+
+[[migration.steps]]
+kind = "sql"
+file = "migrations/0384_arr_compat_ids.sql"
+engine = "sqlite"
+scope = "all"
+
+[[migration.steps]]
+kind = "sql"
+file = "postgres/migrations/0384_arr_compat_ids.sql"
+engine = "postgres"
+scope = "all"
+
+[[migration]]
+version = 385
+description = "arr compatibility history indexes"
+checksum_algo = "blake3"
+
+[[migration.steps]]
+kind = "sql"
+file = "migrations/0385_arr_compat_history_indexes.sql"
+engine = "sqlite"
+scope = "all"
+
+[[migration.steps]]
+kind = "sql"
+file = "postgres/migrations/0385_arr_compat_history_indexes.sql"
 engine = "postgres"
 scope = "all"
