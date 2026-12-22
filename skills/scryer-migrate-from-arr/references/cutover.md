@@ -92,14 +92,19 @@ the list. Another host, port or `useSsl` answers 400 with `errorCode`
 `ARR_COMPAT_DOWNLOAD_CLIENT_TEST_UNSUPPORTED`. InfiniDysk uses this test to
 find which listed client is itself.
 
-History: grabs (`eventType` 1), imports (3) and failed downloads (4), newest
+History: grabs (`eventType` 1), imports (3), failed downloads (4), file
+deletions (Sonarr 5, Radarr 6) and file renames (Sonarr 6, Radarr 8), newest
 first, paged by `page` and `pageSize` (default 10, at most 1,000). Filters:
-`downloadId` (the download client's job id; only downloads Scryer grabbed),
-`eventType`, Sonarr `episodeId`, Radarr `movieIds`. Other event types return
-an empty page; other parameters are ignored. An import's `data` carries
-`fileId`, `droppedPath` (where the download client put the file, as the client
-reported it) and `importedPath` (the file's current path). Imports
-older than history retention are gone. `totalRecords` is exact with
+`downloadId` (the download client's job id; only downloads Scryer grabbed,
+and only grabs, imports and failures), `eventType`, Sonarr `episodeId`, Radarr
+`movieIds`. Other event types return an empty page; other parameters are
+ignored. An import's `data` carries `fileId`, `droppedPath` (where the
+download client put the file, as the client reported it) and `importedPath`
+(the file's current path). A rename's `data` carries `path` and `sourcePath`;
+a deletion's carries `path` and `reason` (`Manual`, `Upgrade` or
+`MissingFromDisk`). Renames and deletions are recorded from the upgrade that
+added them on; earlier ones do not appear. Records older than history
+retention are gone. `totalRecords` is exact with
 `downloadId`, `episodeId` or `movieIds`. Without one it is the records up to
 and on this page plus 1 when more follow, exact on the last page, and 0 for a
 page past the end; page until a short page or until `totalRecords` is read.
@@ -118,7 +123,7 @@ unsupported; `history/failed` below blocklists a release without touching the
 download.
 
 Failed: `POST api/v3/history/failed/{id}` takes the `id` of a grab, import or
-failed record from `history`; any body is ignored. It adds the release that
+failed record from `history` (a rename or deletion record answers 404); any body is ignored. It adds the release that
 download's grab recorded to the title's blocklist, so later searches and RSS
 skip it, and answers 200 with `{}`, also when the release is already blocked.
 It does not remove or change anything in the download client, delete or move

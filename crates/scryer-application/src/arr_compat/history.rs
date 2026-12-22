@@ -1,15 +1,20 @@
-//! History of the Sonarr/Radarr compatibility API: grabs, failed downloads
-//! and imported files, newest first, a page at a time.
+//! History of the Sonarr/Radarr compatibility API: grabs, failed downloads,
+//! imported files, and renamed and deleted files, newest first, a page at a
+//! time.
 //!
 //! A grab is a download Scryer submitted to a client; a failed download is
 //! such a grab whose tracking ended failed; an import is one file imported
 //! from a download. Downloads Scryer did not submit are never grabs, and
 //! their imports are not found by `downloadId`. Imports pruned by the import
-//! history retention no longer appear. A record's id is allocated the first
-//! time the record is served and pruned with the record it names.
+//! history retention no longer appear. A rename or deletion is one file an
+//! event renamed or deleted ([`super::file_changes`]); it lives as long as its
+//! event, and only events recorded since this build are found. A record's id
+//! is allocated the first time the record is served and pruned with the
+//! record it names.
 
 use std::collections::{HashMap, HashSet};
 
+use super::file_changes::FileDeleteReason;
 use super::{ARR_COMPAT_TITLE_PROJECTION, ArrCompatScope, ArrIdKind, arr_id_of};
 use crate::stored_paths::{
     path_to_stored_string, stored_path_to_display_string, stored_path_to_path_buf,
@@ -23,42 +28,68 @@ pub const ARR_HISTORY_MAX_PAGE_SIZE: i64 = 1_000;
 /// The most movies one `movieIds` read may name.
 pub const ARR_HISTORY_MAX_MOVIE_IDS: usize = 1_000;
 
+/// Which API a history read answers: Sonarr numbers and names the file
+/// events after episodes, Radarr after movies, with different numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ArrHistoryFlavor {
+    #[default]
+    Sonarr,
+    Radarr,
+}
+
 /// The Arr history event types Scryer serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ArrHistoryEvent {
     Grabbed,
     DownloadFolderImported,
     DownloadFailed,
+    /// A file renamed or moved: Sonarr's `episodeFileRenamed`, Radarr's
+    /// `movieFileRenamed`.
+    FileRenamed,
+    /// A file deleted: Sonarr's `episodeFileDeleted`, Radarr's
+    /// `movieFileDeleted`.
+    FileDeleted,
 }
 
 impl ArrHistoryEvent {
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 5] = [
         Self::Grabbed,
         Self::DownloadFolderImported,
         Self::DownloadFailed,
+        Self::FileRenamed,
+        Self::FileDeleted,
     ];
 
-    /// The event type's number in Sonarr's and Radarr's history enums.
-    pub fn wire_code(self) -> i64 {
-        match self {
-            Self::Grabbed => 1,
-            Self::DownloadFolderImported => 3,
-            Self::DownloadFailed => 4,
+    /// The event type's number in Sonarr's `EpisodeHistoryEventType` or
+    /// Radarr's `MovieHistoryEventType`.
+    pub fn wire_code(self, flavor: ArrHistoryFlavor) -> i64 {
+        match (self, flavor) {
+            (Self::Grabbed, _) => 1,
+            (Self::DownloadFolderImported, _) => 3,
+            (Self::DownloadFailed, _) => 4,
+            (Self::FileDeleted, ArrHistoryFlavor::Sonarr) => 5,
+            (Self::FileRenamed, ArrHistoryFlavor::Sonarr) => 6,
+            (Self::FileDeleted, ArrHistoryFlavor::Radarr) => 6,
+            (Self::FileRenamed, ArrHistoryFlavor::Radarr) => 8,
         }
     }
 
-    pub fn from_wire_code(code: i64) -> Option<Self> {
+    pub fn from_wire_code(code: i64, flavor: ArrHistoryFlavor) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .find(|event| event.wire_code() == code)
+            .find(|event| event.wire_code(flavor) == code)
     }
 
     /// The event type as the Arr history serializes it.
-    pub fn wire_name(self) -> &'static str {
-        match self {
-            Self::Grabbed => "grabbed",
-            Self::DownloadFolderImported => "downloadFolderImported",
-            Self::DownloadFailed => "downloadFailed",
+    pub fn wire_name(self, flavor: ArrHistoryFlavor) -> &'static str {
+        match (self, flavor) {
+            (Self::Grabbed, _) => "grabbed",
+            (Self::DownloadFolderImported, _) => "downloadFolderImported",
+            (Self::DownloadFailed, _) => "downloadFailed",
+            (Self::FileRenamed, ArrHistoryFlavor::Sonarr) => "episodeFileRenamed",
+            (Self::FileRenamed, ArrHistoryFlavor::Radarr) => "movieFileRenamed",
+            (Self::FileDeleted, ArrHistoryFlavor::Sonarr) => "episodeFileDeleted",
+            (Self::FileDeleted, ArrHistoryFlavor::Radarr) => "movieFileDeleted",
         }
     }
 
@@ -67,6 +98,17 @@ impl ArrHistoryEvent {
             Self::Grabbed => ArrIdKind::HistoryGrab,
             Self::DownloadFolderImported => ArrIdKind::HistoryImport,
             Self::DownloadFailed => ArrIdKind::HistoryFailed,
+            Self::FileRenamed => ArrIdKind::HistoryRename,
+            Self::FileDeleted => ArrIdKind::HistoryDelete,
+        }
+    }
+
+    /// Whether the event is a download's: only those are found by
+    /// `downloadId`.
+    pub fn is_download_event(self) -> bool {
+        match self {
+            Self::Grabbed | Self::DownloadFolderImported | Self::DownloadFailed => true,
+            Self::FileRenamed | Self::FileDeleted => false,
         }
     }
 }
@@ -113,7 +155,7 @@ pub struct ArrHistoryQuery {
 pub struct ArrHistoryRow {
     pub event: ArrHistoryEvent,
     /// The download submission of a grab or failure, the import artifact of
-    /// an import.
+    /// an import, the file change of a rename or deletion.
     pub source_id: String,
     pub download_id: Option<String>,
     pub episode_id: Option<String>,
@@ -126,6 +168,11 @@ pub struct ArrHistoryRow {
     /// An import's file path inside `download_folder`.
     pub dropped_path: Option<String>,
     pub imported_path: Option<String>,
+    /// A renamed file's new path, or the path a file was deleted from.
+    pub path: Option<String>,
+    /// A renamed file's old path.
+    pub source_path: Option<String>,
+    pub delete_reason: Option<FileDeleteReason>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -141,6 +188,8 @@ pub struct ArrHistoryRows {
 /// A history read as the endpoint received it.
 #[derive(Clone, Debug, Default)]
 pub struct ArrHistoryRequest {
+    /// Which API reads, for the event type numbers.
+    pub flavor: ArrHistoryFlavor,
     /// Arr event type numbers; `None` reads every served type.
     pub event_codes: Option<Vec<i64>>,
     pub download_id: Option<String>,
@@ -162,6 +211,9 @@ pub struct ArrHistoryView {
     pub file_arr_id: Option<i64>,
     pub dropped_path: Option<String>,
     pub imported_path: Option<String>,
+    pub path: Option<String>,
+    pub source_path: Option<String>,
+    pub delete_reason: Option<FileDeleteReason>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,7 +242,7 @@ impl ArrHistoryRequest {
             None => ArrHistoryEvent::ALL.to_vec(),
             Some(codes) => ArrHistoryEvent::ALL
                 .into_iter()
-                .filter(|event| codes.contains(&event.wire_code()))
+                .filter(|event| codes.contains(&event.wire_code(self.flavor)))
                 .collect(),
         }
     }
@@ -213,7 +265,11 @@ impl AppUseCase {
             total: 0,
             records: Vec::new(),
         };
-        let events = request.events();
+        let mut events = request.events();
+        // Only a download's records carry a download id.
+        if request.download_id.is_some() {
+            events.retain(|event| event.is_download_event());
+        }
         if events.is_empty() || scope.library_ids.is_empty() || scope.facets.is_empty() {
             return Ok(empty);
         }
@@ -304,8 +360,9 @@ impl AppUseCase {
         mut rows: Vec<ArrHistoryRow>,
         query: &ArrHistoryQuery,
     ) -> AppResult<Vec<ArrHistoryView>> {
-        // A grab of several episodes is found through the episode asked for,
-        // and reports that episode, as the Arr records one row per episode.
+        // A grab of several episodes, or a rename or deletion of a file that
+        // serves several, is found through the episode asked for and reports
+        // that episode, as the Arr records one row per episode.
         if let Some(episode) = &query.filter.episode {
             for row in &mut rows {
                 if row.event != ArrHistoryEvent::DownloadFolderImported {
@@ -372,6 +429,9 @@ impl AppUseCase {
                         .as_deref()
                         .map(|path| dropped_path(row.download_folder.as_deref(), path)),
                     imported_path: row.imported_path,
+                    path: row.path,
+                    source_path: row.source_path,
+                    delete_reason: row.delete_reason,
                 })
             })
             .collect()
@@ -410,13 +470,15 @@ mod tests {
 
     #[test]
     fn event_codes_round_trip_and_only_served_types_are_read() {
-        for event in ArrHistoryEvent::ALL {
-            assert_eq!(
-                ArrHistoryEvent::from_wire_code(event.wire_code()),
-                Some(event)
-            );
+        for flavor in [ArrHistoryFlavor::Sonarr, ArrHistoryFlavor::Radarr] {
+            for event in ArrHistoryEvent::ALL {
+                assert_eq!(
+                    ArrHistoryEvent::from_wire_code(event.wire_code(flavor), flavor),
+                    Some(event)
+                );
+            }
+            assert_eq!(ArrHistoryEvent::from_wire_code(2, flavor), None);
         }
-        assert_eq!(ArrHistoryEvent::from_wire_code(2), None);
         let request = ArrHistoryRequest {
             event_codes: Some(vec![4, 2, 1, 4]),
             ..Default::default()
@@ -426,11 +488,68 @@ mod tests {
             vec![ArrHistoryEvent::Grabbed, ArrHistoryEvent::DownloadFailed]
         );
         let unserved = ArrHistoryRequest {
-            event_codes: Some(vec![5, 6]),
+            event_codes: Some(vec![7, 9]),
             ..Default::default()
         };
         assert!(unserved.events().is_empty());
-        assert_eq!(ArrHistoryRequest::default().events().len(), 3);
+        assert_eq!(ArrHistoryRequest::default().events().len(), 5);
+    }
+
+    /// Sonarr's `EpisodeHistoryEventType` and Radarr's `MovieHistoryEventType`
+    /// number the file events differently: 6 is a rename on Sonarr and a
+    /// deletion on Radarr.
+    #[test]
+    fn file_events_carry_each_flavors_own_number_and_name() {
+        let pinned = [
+            (
+                ArrHistoryFlavor::Sonarr,
+                ArrHistoryEvent::FileDeleted,
+                5,
+                "episodeFileDeleted",
+            ),
+            (
+                ArrHistoryFlavor::Sonarr,
+                ArrHistoryEvent::FileRenamed,
+                6,
+                "episodeFileRenamed",
+            ),
+            (
+                ArrHistoryFlavor::Radarr,
+                ArrHistoryEvent::FileDeleted,
+                6,
+                "movieFileDeleted",
+            ),
+            (
+                ArrHistoryFlavor::Radarr,
+                ArrHistoryEvent::FileRenamed,
+                8,
+                "movieFileRenamed",
+            ),
+        ];
+        for (flavor, event, code, name) in pinned {
+            assert_eq!(event.wire_code(flavor), code, "{flavor:?} {event:?}");
+            assert_eq!(event.wire_name(flavor), name, "{flavor:?} {event:?}");
+        }
+        let six = |flavor| ArrHistoryRequest {
+            flavor,
+            event_codes: Some(vec![6]),
+            ..Default::default()
+        };
+        assert_eq!(
+            six(ArrHistoryFlavor::Sonarr).events(),
+            vec![ArrHistoryEvent::FileRenamed]
+        );
+        assert_eq!(
+            six(ArrHistoryFlavor::Radarr).events(),
+            vec![ArrHistoryEvent::FileDeleted]
+        );
+        // The download events keep the numbers and names both share.
+        for flavor in [ArrHistoryFlavor::Sonarr, ArrHistoryFlavor::Radarr] {
+            assert_eq!(ArrHistoryEvent::Grabbed.wire_code(flavor), 1);
+            assert_eq!(ArrHistoryEvent::DownloadFolderImported.wire_code(flavor), 3);
+            assert_eq!(ArrHistoryEvent::DownloadFailed.wire_code(flavor), 4);
+            assert_eq!(ArrHistoryEvent::Grabbed.wire_name(flavor), "grabbed");
+        }
     }
 
     #[test]
