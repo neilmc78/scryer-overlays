@@ -120,6 +120,26 @@ pub(crate) const ORPHANED_IMPORT_HISTORY_ID_PREDICATE: &str =
     "kind = 'history_import' AND NOT EXISTS (
     SELECT 1 FROM download_import_artifacts a WHERE a.id = arr_compat_ids.scryer_id)";
 
+/// Selects the file changes whose domain event is gone, by the primary key of
+/// `domain_events`. Events are pruned by retention and with their titles; the
+/// changes they recorded go in the next pass.
+pub(crate) const ORPHANED_FILE_CHANGE_PREDICATE: &str = "NOT EXISTS (
+    SELECT 1 FROM domain_events e
+     WHERE e.sequence = domain_event_file_changes.event_sequence)";
+
+/// Selects the episode links of file changes that are gone, by the primary
+/// key of `domain_event_file_changes`.
+pub(crate) const ORPHANED_FILE_CHANGE_EPISODE_PREDICATE: &str = "NOT EXISTS (
+    SELECT 1 FROM domain_event_file_changes c
+     WHERE c.id = domain_event_file_change_episodes.change_id)";
+
+/// Selects the ids of renames and deletions whose file change is gone, the
+/// same way as the other history ids, through the primary key of
+/// `domain_event_file_changes`.
+pub(crate) const ORPHANED_FILE_CHANGE_HISTORY_ID_PREDICATE: &str =
+    "kind IN ('history_rename', 'history_delete') AND NOT EXISTS (
+    SELECT 1 FROM domain_event_file_changes c WHERE c.id = arr_compat_ids.scryer_id)";
+
 /// Ids per statement for a split list: [`ID_CHUNK`], or fewer when the
 /// engine's bind limit leaves less room beside `other_binds`.
 fn chunk_for(max_binds: usize, other_binds: usize) -> usize {

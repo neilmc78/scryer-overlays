@@ -343,13 +343,16 @@ pub fn compile_source_bundle(db_root: &Path) -> Result<CompiledMigrationBundle, 
     let mut explicit = manifest.migrations.clone();
     explicit.sort_by_key(|migration| migration.version);
 
-    for (expected_version, migration) in (legacy_through_version + 1..).zip(explicit) {
+    let mut expected_version = legacy_through_version + 1;
+    for migration in explicit {
+        expected_version = next_expected_version(expected_version, migration.version);
         if migration.version != expected_version {
             return Err(format!(
                 "explicit migration versions must be contiguous starting at {expected_version:04}; found {:04}",
                 migration.version
             ));
         }
+        expected_version += 1;
 
         migrations.push(compile_explicit_migration(
             db_root,
@@ -599,15 +602,35 @@ fn push_payload(bytes: &[u8], payload_bytes: &mut Vec<u8>) -> PayloadSlice {
     }
 }
 
+/// First version of the reserved block for local additions, kept far above
+/// upstream's numbering so upstream's own migrations never collide with them.
+/// Versions are contiguous from 0001, then may jump once to this block, which
+/// is contiguous in turn. It starts at 9101, not 9001: databases that ran
+/// earlier local builds may still hold rows 9001 to 9007, and no migration of
+/// this block may ever be mistaken for one of those.
+pub const LOCAL_MIGRATION_START: i64 = 9101;
+
+/// The version expected next: `expected`, or the start of the local block
+/// when `version` opens it.
+fn next_expected_version(expected: i64, version: i64) -> i64 {
+    if version == LOCAL_MIGRATION_START && expected < LOCAL_MIGRATION_START {
+        LOCAL_MIGRATION_START
+    } else {
+        expected
+    }
+}
+
 fn validate_contiguous_versions(migrations: &[CompiledMigration]) -> Result<(), String> {
-    for (index, migration) in migrations.iter().enumerate() {
-        let expected = index as i64 + 1;
+    let mut expected = 1;
+    for migration in migrations {
+        expected = next_expected_version(expected, migration.version);
         if migration.version != expected {
             return Err(format!(
                 "migration versions must be contiguous from 0001; expected {expected:04}, found {:04}",
                 migration.version
             ));
         }
+        expected += 1;
     }
     Ok(())
 }
@@ -625,6 +648,58 @@ mod tests {
     fn source_postgres_0341_baseline_sql() -> String {
         fs::read_to_string(source_db_root().join("postgres/baselines/0341_baseline.sql"))
             .expect("read PostgreSQL 0341 baseline")
+    }
+
+    #[test]
+    fn versions_may_jump_once_to_the_local_block() {
+        let expect = |versions: &[i64]| {
+            let mut expected = 1;
+            for version in versions {
+                expected = next_expected_version(expected, *version);
+                if *version != expected {
+                    return false;
+                }
+                expected += 1;
+            }
+            true
+        };
+        let local = LOCAL_MIGRATION_START;
+        assert!(expect(&[1, 2, 3]));
+        assert!(expect(&[1, 2, 3, local, local + 1]));
+        assert!(!expect(&[1, 3]), "a gap below the local block");
+        assert!(
+            !expect(&[1, 2, local + 1]),
+            "the local block starts at its start"
+        );
+        assert!(!expect(&[1, 2, 9001]), "the retired 9001 block is refused");
+        assert!(
+            !expect(&[1, 2, local, local + 2]),
+            "a gap inside the local block"
+        );
+        assert!(!expect(&[1, 2, 500]), "only the local block may jump");
+    }
+
+    #[test]
+    fn domain_event_file_changes_open_the_local_block_after_upstream() {
+        let bundle = compile_source_bundle(&source_db_root()).expect("compile migration catalog");
+        let versions = bundle
+            .catalog
+            .migrations
+            .iter()
+            .map(|migration| migration.version)
+            .collect::<Vec<_>>();
+        let local = versions
+            .iter()
+            .position(|version| *version == LOCAL_MIGRATION_START)
+            .expect("domain event file changes at the local block's start");
+        assert_eq!(
+            versions[local - 1] as usize,
+            local,
+            "upstream runs 0001..N without gaps"
+        );
+        // The local block runs without gaps: the file changes the
+        // Sonarr/Radarr compatibility history reads.
+        assert_eq!(&versions[local..], &[LOCAL_MIGRATION_START]);
     }
 
     #[test]

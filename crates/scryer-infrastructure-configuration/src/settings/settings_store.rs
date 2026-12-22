@@ -17,6 +17,11 @@ use crate::queries::sql_runtime::{
 use crate::settings::read_cache::{CacheLookup, GenerationCache};
 use crate::types::{SettingDefinitionSeed, SettingsValueRecord};
 
+/// Versions from here up are local additions, never upstream's: the current
+/// local block (from 9101, see the migration manifest) and the retired 9001
+/// block older local builds applied.
+const LOCAL_MIGRATION_FLOOR: i64 = 9001;
+
 /// Point reads with defaults are keyed per scope id, and some callers pass a
 /// title id, so this key space grows with the library. The bound keeps it to
 /// a few megabytes; the hot global keys are read back after a reset.
@@ -867,12 +872,16 @@ impl SystemInfoProvider for SettingsStore {
     async fn current_migration_version(&self) -> AppResult<Option<String>> {
         let row = SqlRuntime::fetch_optional(
             self.datastore.read_exec(),
+            // Local additions (the migration manifest's local block) are left
+            // out, and so are rows a retired 9001 block may have left: the key
+            // names the upstream schema, which is what backup restores compare
+            // against.
             "SELECT version, description
                FROM _sqlx_migrations
-              WHERE success = {}
+              WHERE success = {} AND version < {}
               ORDER BY version DESC, description DESC
               LIMIT 1",
-            &[SqlArg::Bool(true)],
+            &[SqlArg::Bool(true), SqlArg::I64(LOCAL_MIGRATION_FLOOR)],
         )
         .await?;
 
