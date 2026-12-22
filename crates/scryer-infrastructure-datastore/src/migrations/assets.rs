@@ -343,13 +343,16 @@ pub fn compile_source_bundle(db_root: &Path) -> Result<CompiledMigrationBundle, 
     let mut explicit = manifest.migrations.clone();
     explicit.sort_by_key(|migration| migration.version);
 
-    for (expected_version, migration) in (legacy_through_version + 1..).zip(explicit) {
+    let mut expected_version = legacy_through_version + 1;
+    for migration in explicit {
+        expected_version = next_expected_version(expected_version, migration.version);
         if migration.version != expected_version {
             return Err(format!(
                 "explicit migration versions must be contiguous starting at {expected_version:04}; found {:04}",
                 migration.version
             ));
         }
+        expected_version += 1;
 
         migrations.push(compile_explicit_migration(
             db_root,
@@ -599,15 +602,37 @@ fn push_payload(bytes: &[u8], payload_bytes: &mut Vec<u8>) -> PayloadSlice {
     }
 }
 
+/// Lowest version of the reserved block for local additions. Overlay
+/// migrations sit far above upstream's numbering so upstream's own migrations
+/// never collide with them and keep applying on every update. Versions are
+/// contiguous from 0001, may jump once to any version at or above this floor,
+/// and are contiguous again from there. A block need not start at the floor:
+/// numbers a database may still hold from retired local migrations are
+/// skipped by starting the block above them.
+pub const LOCAL_MIGRATION_FLOOR: i64 = 9001;
+
+/// The version expected next: `expected`, or `version` when it opens the
+/// local block. Once the block is open `expected` is at or above the floor,
+/// so a second jump is refused.
+fn next_expected_version(expected: i64, version: i64) -> i64 {
+    if expected < LOCAL_MIGRATION_FLOOR && version >= LOCAL_MIGRATION_FLOOR {
+        version
+    } else {
+        expected
+    }
+}
+
 fn validate_contiguous_versions(migrations: &[CompiledMigration]) -> Result<(), String> {
-    for (index, migration) in migrations.iter().enumerate() {
-        let expected = index as i64 + 1;
+    let mut expected = 1;
+    for migration in migrations {
+        expected = next_expected_version(expected, migration.version);
         if migration.version != expected {
             return Err(format!(
                 "migration versions must be contiguous from 0001; expected {expected:04}, found {:04}",
                 migration.version
             ));
         }
+        expected += 1;
     }
     Ok(())
 }
@@ -625,6 +650,71 @@ mod tests {
     fn source_postgres_0341_baseline_sql() -> String {
         fs::read_to_string(source_db_root().join("postgres/baselines/0341_baseline.sql"))
             .expect("read PostgreSQL 0341 baseline")
+    }
+
+    /// Whether `versions` is a valid sequence under the local-block rule.
+    fn valid(versions: &[i64]) -> bool {
+        let mut expected = 1;
+        for version in versions {
+            expected = next_expected_version(expected, *version);
+            if *version != expected {
+                return false;
+            }
+            expected += 1;
+        }
+        true
+    }
+
+    #[test]
+    fn versions_without_a_jump_are_contiguous_from_one() {
+        assert!(valid(&[1, 2, 3]));
+        assert!(!valid(&[1, 3]), "a gap below the local block");
+        assert!(!valid(&[2, 3]), "versions start at 0001");
+        assert!(!valid(&[1, 2, 500]), "only the local block may jump");
+        assert!(
+            !valid(&[1, 2, 9000]),
+            "the block starts at the floor or above"
+        );
+    }
+
+    #[test]
+    fn versions_may_jump_once_to_the_floor() {
+        assert!(valid(&[1, 2, 3, 9001, 9002]));
+    }
+
+    #[test]
+    fn versions_may_jump_once_above_the_floor() {
+        assert!(valid(&[1, 2, 3, 9101, 9102]));
+    }
+
+    #[test]
+    fn a_second_jump_is_refused() {
+        assert!(!valid(&[1, 2, 9001, 9101]));
+        assert!(!valid(&[1, 2, 9101, 9102, 9201]));
+    }
+
+    #[test]
+    fn a_gap_inside_the_local_block_is_refused() {
+        assert!(!valid(&[1, 2, 9101, 9103]));
+    }
+
+    /// The shipped catalog obeys the rule: upstream runs 0001..N without
+    /// gaps, and the local block, if any, is contiguous.
+    #[test]
+    fn the_shipped_catalog_is_upstream_then_one_local_block() {
+        let bundle = compile_source_bundle(&source_db_root()).expect("compile migration catalog");
+        let versions = bundle
+            .catalog
+            .migrations
+            .iter()
+            .map(|migration| migration.version)
+            .collect::<Vec<_>>();
+        assert!(valid(&versions), "{versions:?}");
+        let upstream = versions
+            .iter()
+            .take_while(|version| **version < LOCAL_MIGRATION_FLOOR)
+            .count();
+        assert_eq!(versions[upstream - 1] as usize, upstream);
     }
 
     #[test]
