@@ -9037,6 +9037,7 @@ const uk: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Розпакування архівів",
   "settings.pluginCategoryNotification": "Сповіщення",
   "settings.pluginCategorySubtitleProvider": "Постачальник субтитрів",
+  "settings.pluginCategoryMetadataProvider": "Постачальник метаданих",
   "settings.pluginOfficialOnly": "Лише офіційні",
   "settings.pluginInstall": "Встановити",
   "settings.pluginInstalling": "Встановлення…",

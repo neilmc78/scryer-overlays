@@ -8875,6 +8875,7 @@ const tr: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Arşiv çıkarma",
   "settings.pluginCategoryNotification": "Bildirim",
   "settings.pluginCategorySubtitleProvider": "Altyazı sağlayıcısı",
+  "settings.pluginCategoryMetadataProvider": "Meta veri sağlayıcısı",
   "settings.pluginOfficialOnly": "Yalnızca resmi",
   "settings.pluginInstall": "Yükle",
   "settings.pluginInstalling": "Yükleniyor…",

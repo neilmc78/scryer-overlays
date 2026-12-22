@@ -9033,6 +9033,7 @@ const da: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Arkivudpakning",
   "settings.pluginCategoryNotification": "Notifikation",
   "settings.pluginCategorySubtitleProvider": "Undertekstudbyder",
+  "settings.pluginCategoryMetadataProvider": "Metadataudbyder",
   "settings.pluginOfficialOnly": "Kun officielle",
   "settings.pluginInstall": "Installer",
   "settings.pluginInstalling": "Installerer…",

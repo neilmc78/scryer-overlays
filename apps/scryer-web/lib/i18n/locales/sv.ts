@@ -9050,6 +9050,7 @@ const sv: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Arkivuppackning",
   "settings.pluginCategoryNotification": "Avisering",
   "settings.pluginCategorySubtitleProvider": "Undertextleverantör",
+  "settings.pluginCategoryMetadataProvider": "Metadataleverantör",
   "settings.pluginOfficialOnly": "Endast officiella",
   "settings.pluginInstall": "Installera",
   "settings.pluginInstalling": "Installerar…",

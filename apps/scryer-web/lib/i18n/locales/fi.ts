@@ -9009,6 +9009,7 @@ const fi: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Arkistojen purku",
   "settings.pluginCategoryNotification": "Ilmoitus",
   "settings.pluginCategorySubtitleProvider": "Tekstityspalvelu",
+  "settings.pluginCategoryMetadataProvider": "Metatietopalvelu",
   "settings.pluginOfficialOnly": "Vain viralliset",
   "settings.pluginInstall": "Asenna",
   "settings.pluginInstalling": "Asennetaan…",

@@ -9027,6 +9027,7 @@ const sr: LocaleDictionary = {
   "settings.pluginCategoryArchiveExtractor": "Распакивање архива",
   "settings.pluginCategoryNotification": "Обавештења",
   "settings.pluginCategorySubtitleProvider": "Добављач титлова",
+  "settings.pluginCategoryMetadataProvider": "Добављач метаподатака",
   "settings.pluginOfficialOnly": "Само званични",
   "settings.pluginInstall": "Инсталирај",
   "settings.pluginInstalling": "Инсталирање…",
