@@ -5174,6 +5174,7 @@ const ro: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} în această bibliotecă",
   "dashboard.storageRootSize": "{{size}} aici",
+  "dashboard.storageDiskPercent": "Disc plin în proporție de {{percent}}%",
   "dashboard.storageRingHint":
     "Acest folder ocupă {{folder}}% din disc. Discul este plin în proporție de {{disk}}%.",
   "dashboard.tagLow": "SCĂZUT",

@@ -5126,6 +5126,7 @@ const hu: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} ebben a könyvtárban",
   "dashboard.storageRootSize": "{{size}} itt",
+  "dashboard.storageDiskPercent": "A lemez {{percent}}%-a foglalt",
   "dashboard.storageRingHint":
     "Ez a mappa a lemez {{folder}}%-át foglalja el. A lemez {{disk}}%-a foglalt.",
   "dashboard.tagLow": "KEVÉS",

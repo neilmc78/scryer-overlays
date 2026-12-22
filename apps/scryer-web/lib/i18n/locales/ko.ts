@@ -4790,6 +4790,7 @@ const ko: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "이 라이브러리에 {{size}}",
   "dashboard.storageRootSize": "여기에 {{size}}",
+  "dashboard.storageDiskPercent": "디스크 {{percent}}% 사용",
   "dashboard.storageRingHint":
     "이 폴더는 디스크의 {{folder}}%를 차지합니다. 디스크는 {{disk}}% 찼습니다.",
   "dashboard.tagLow": "부족",

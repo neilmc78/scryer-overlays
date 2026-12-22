@@ -15,6 +15,7 @@ use crate::{AppError, AppResult, AppUseCase, TitleListProjection, TitleRowProjec
 
 mod commands;
 mod download_clients;
+pub mod file_changes;
 mod files;
 mod history;
 mod history_failed;
@@ -28,8 +29,8 @@ pub use download_clients::{ArrDownloadClientTest, ArrDownloadClientView};
 pub use files::{ARR_FILE_DELETE_MAX_IDS, ArrFileDeleteOutcome};
 pub use history::{
     ARR_HISTORY_DEFAULT_PAGE_SIZE, ARR_HISTORY_MAX_MOVIE_IDS, ARR_HISTORY_MAX_PAGE_SIZE,
-    ArrHistoryEpisode, ArrHistoryEvent, ArrHistoryFilter, ArrHistoryPage, ArrHistoryQuery,
-    ArrHistoryRequest, ArrHistoryRow, ArrHistoryRows, ArrHistoryView,
+    ArrHistoryEpisode, ArrHistoryEvent, ArrHistoryFilter, ArrHistoryFlavor, ArrHistoryPage,
+    ArrHistoryQuery, ArrHistoryRequest, ArrHistoryRow, ArrHistoryRows, ArrHistoryView,
 };
 pub use history_failed::{ArrHistoryGrab, ArrHistoryGrabRecord, ArrHistoryTitleRef};
 pub use queue::{
@@ -52,6 +53,11 @@ pub enum ArrIdKind {
     HistoryFailed,
     /// An imported file, keyed by its import artifact.
     HistoryImport,
+    /// A renamed or moved file, keyed by its row in
+    /// `domain_event_file_changes`.
+    HistoryRename,
+    /// A deleted file, keyed by its row in `domain_event_file_changes`.
+    HistoryDelete,
     /// A queue record: one download in a client's queue, and for a series one
     /// of its episodes. Keyed as [`queue_record_key`] builds it.
     Queue,
@@ -60,7 +66,8 @@ pub enum ArrIdKind {
 }
 
 impl ArrIdKind {
-    /// The kinds of the history records `GET /api/v3/history` serves.
+    /// The kinds of the history records `POST /api/v3/history/failed/{id}`
+    /// acts on: the records of a download.
     pub const HISTORY: [Self; 3] = [Self::HistoryGrab, Self::HistoryFailed, Self::HistoryImport];
 
     pub fn as_str(self) -> &'static str {
@@ -72,6 +79,8 @@ impl ArrIdKind {
             Self::HistoryGrab => "history_grab",
             Self::HistoryFailed => "history_failed",
             Self::HistoryImport => "history_import",
+            Self::HistoryRename => "history_rename",
+            Self::HistoryDelete => "history_delete",
             Self::Queue => "queue",
             Self::DownloadClient => "download_client",
         }

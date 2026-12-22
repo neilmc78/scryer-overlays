@@ -4868,6 +4868,7 @@ const ja: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "このライブラリで {{size}}",
   "dashboard.storageRootSize": "ここに {{size}}",
+  "dashboard.storageDiskPercent": "ディスク使用率 {{percent}}%",
   "dashboard.storageRingHint":
     "このフォルダーはディスクの {{folder}}% を占めています。ディスクの使用率は {{disk}}% です。",
   "dashboard.tagLow": "残少",

@@ -437,6 +437,32 @@ mod title_history_filter_tests {
         .execute(&pool)
         .await
         .expect("domain event table should be created");
+        // As migration 9101 creates them.
+        for table in [
+            "CREATE TABLE domain_event_file_changes (
+                 id TEXT PRIMARY KEY NOT NULL,
+                 event_sequence INTEGER NOT NULL,
+                 change_kind TEXT NOT NULL,
+                 occurred_at TEXT NOT NULL,
+                 title_id TEXT,
+                 facet TEXT,
+                 file_id TEXT,
+                 path TEXT,
+                 source_path TEXT,
+                 delete_reason TEXT,
+                 source_title TEXT NOT NULL
+             )",
+            "CREATE TABLE domain_event_file_change_episodes (
+                 change_id TEXT NOT NULL,
+                 episode_id TEXT NOT NULL,
+                 PRIMARY KEY (change_id, episode_id)
+             )",
+        ] {
+            sqlx::query(table)
+                .execute(&pool)
+                .await
+                .expect("file change tables should be created");
+        }
         DomainEventStore::new(StoreDatastore::Sqlite {
             pool,
             writer_gate: Arc::new(tokio::sync::Mutex::new(())),
@@ -512,6 +538,143 @@ mod title_history_filter_tests {
         event.event_id = event_id.to_string();
         event.payload = payload;
         event
+    }
+
+    /// A rename or deletion stores one row per file, keyed by the event's
+    /// sequence, with its episodes, in the append; a replay of the same event
+    /// writes nothing more, and other events write no rows.
+    #[tokio::test]
+    async fn file_changes_are_stored_with_their_event() {
+        use scryer_domain::{MediaFileRenamedEventData, MediaPathUpdate, MediaUpdateType};
+
+        let store = store().await;
+        let update = |path: &str, update_type| MediaPathUpdate {
+            path: path.to_string(),
+            update_type,
+        };
+        let renamed = event_with_payload(
+            "renamed",
+            DomainEventPayload::MediaFileRenamed(MediaFileRenamedEventData {
+                title: title_snapshot(),
+                media_updates: vec![
+                    update("/lib/old-a.mkv", MediaUpdateType::Deleted),
+                    update("/lib/new-a.mkv", MediaUpdateType::Created),
+                    update("/lib/old-b.mkv", MediaUpdateType::Deleted),
+                    update("/lib/new-b.mkv", MediaUpdateType::Created),
+                ],
+                renamed_count: 2,
+                episode_ids: vec!["ep-1".to_string(), "ep-2".to_string()],
+            }),
+        );
+        let deleted = event_with_payload(
+            "deleted",
+            DomainEventPayload::MediaFileDeleted(MediaFileDeletedEventData {
+                title: title_snapshot(),
+                media_updates: vec![update("/lib/gone.mkv", MediaUpdateType::Deleted)],
+                file_id: Some("file-1".to_string()),
+                reason: MediaFileDeletedReason::UpgradeCleanup,
+                episode_ids: Vec::new(),
+                profile_slot: scryer_domain::ProfileSlot::main(),
+            }),
+        );
+        let stored = store
+            .append_many(vec![renamed.clone(), deleted, download_ignored_event()])
+            .await
+            .expect("events should append");
+        let renamed_sequence = stored[0].sequence;
+        let deleted_sequence = stored[1].sequence;
+        // A replay of the rename keeps the rows of the first append.
+        store
+            .append_once(renamed)
+            .await
+            .expect("a replay should append nothing");
+
+        let StoreDatastore::Sqlite { pool, .. } = &store.datastore else {
+            unreachable!("test store is sqlite")
+        };
+        let rows = sqlx::query(
+            "SELECT id, event_sequence, change_kind, title_id, facet, file_id, path,
+                    source_path, delete_reason, source_title
+               FROM domain_event_file_changes
+              ORDER BY event_sequence, id",
+        )
+        .fetch_all(pool)
+        .await
+        .expect("file changes should load");
+        let read: Vec<(
+            String,
+            i64,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.get("id"),
+                    row.get("event_sequence"),
+                    row.get("change_kind"),
+                    row.get("path"),
+                    row.get("source_path"),
+                    row.get("delete_reason"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                (
+                    format!("{renamed_sequence}:0"),
+                    renamed_sequence,
+                    "renamed".to_string(),
+                    Some("/lib/new-a.mkv".to_string()),
+                    Some("/lib/old-a.mkv".to_string()),
+                    None,
+                ),
+                (
+                    format!("{renamed_sequence}:1"),
+                    renamed_sequence,
+                    "renamed".to_string(),
+                    Some("/lib/new-b.mkv".to_string()),
+                    Some("/lib/old-b.mkv".to_string()),
+                    None,
+                ),
+                (
+                    format!("{deleted_sequence}:0"),
+                    deleted_sequence,
+                    "deleted".to_string(),
+                    Some("/lib/gone.mkv".to_string()),
+                    None,
+                    Some("Upgrade".to_string()),
+                ),
+            ]
+        );
+        assert!(rows.iter().all(|row| {
+            row.get::<Option<String>, _>("title_id").as_deref() == Some("title-1")
+                && row.get::<Option<String>, _>("facet").as_deref() == Some("movie")
+                && row.get::<String, _>("source_title") == "Projection Test"
+        }));
+        assert_eq!(
+            rows[2].get::<Option<String>, _>("file_id").as_deref(),
+            Some("file-1")
+        );
+        let links: Vec<(String, String)> = sqlx::query_as(
+            "SELECT change_id, episode_id FROM domain_event_file_change_episodes
+              ORDER BY change_id, episode_id",
+        )
+        .fetch_all(pool)
+        .await
+        .expect("links should load");
+        assert_eq!(
+            links,
+            vec![
+                (format!("{renamed_sequence}:0"), "ep-1".to_string()),
+                (format!("{renamed_sequence}:0"), "ep-2".to_string()),
+                (format!("{renamed_sequence}:1"), "ep-1".to_string()),
+                (format!("{renamed_sequence}:1"), "ep-2".to_string()),
+            ]
+        );
     }
 
     #[tokio::test]

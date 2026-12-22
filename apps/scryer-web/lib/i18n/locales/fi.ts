@@ -5105,6 +5105,7 @@ const fi: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} tässä kirjastossa",
   "dashboard.storageRootSize": "{{size}} tässä",
+  "dashboard.storageDiskPercent": "Levy {{percent}} % täynnä",
   "dashboard.storageRingHint":
     "Tämä kansio vie {{folder}} % levystä. Levy on {{disk}} % täynnä.",
   "dashboard.tagLow": "VÄHÄN",

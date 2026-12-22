@@ -11852,6 +11852,7 @@ const ru: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} ТиБ",
   "dashboard.storageLibrarySize": "{{size}} в этой библиотеке",
   "dashboard.storageRootSize": "здесь {{size}}",
+  "dashboard.storageDiskPercent": "Диск заполнен на {{percent}} %",
   "dashboard.storageRingHint":
     "Эта папка занимает {{folder}} % диска. Диск заполнен на {{disk}} %.",
   "dashboard.tagLow": "МАЛО",

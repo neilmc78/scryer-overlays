@@ -5191,6 +5191,7 @@ const el: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} σε αυτή τη βιβλιοθήκη",
   "dashboard.storageRootSize": "{{size}} εδώ",
+  "dashboard.storageDiskPercent": "Δίσκος γεμάτος κατά {{percent}}%",
   "dashboard.storageRingHint":
     "Αυτός ο φάκελος καταλαμβάνει το {{folder}}% του δίσκου. Ο δίσκος είναι γεμάτος κατά {{disk}}%.",
   "dashboard.tagLow": "ΧΑΜΗΛΟ",

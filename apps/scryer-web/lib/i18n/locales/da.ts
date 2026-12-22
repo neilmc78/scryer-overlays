@@ -5098,6 +5098,7 @@ const da: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} i dette bibliotek",
   "dashboard.storageRootSize": "{{size}} her",
+  "dashboard.storageDiskPercent": "Disken er {{percent}} % fuld",
   "dashboard.storageRingHint":
     "Denne mappe fylder {{folder}} % af disken. Disken er {{disk}} % fuld.",
   "dashboard.tagLow": "LAV",
