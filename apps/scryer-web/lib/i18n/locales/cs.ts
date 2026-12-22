@@ -2003,6 +2003,7 @@ const cs: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} v této knihovně",
   "dashboard.storageRootSize": "zde {{size}}",
+  "dashboard.storageDiskPercent": "Disk zaplněn z {{percent}} %",
   "dashboard.storageRingHint":
     "Tato složka zabírá {{folder}} % disku. Disk je zaplněn z {{disk}} %.",
   "dashboard.tagLow": "NÍZKÉ",

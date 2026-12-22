@@ -5106,6 +5106,7 @@ const uk: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} у цій бібліотеці",
   "dashboard.storageRootSize": "{{size}} тут",
+  "dashboard.storageDiskPercent": "Диск заповнено на {{percent}}%",
   "dashboard.storageRingHint":
     "Ця папка займає {{folder}}% диска. Диск заповнено на {{disk}}%.",
   "dashboard.tagLow": "МАЛО",

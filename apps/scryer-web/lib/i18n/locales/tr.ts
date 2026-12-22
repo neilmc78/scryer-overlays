@@ -5017,6 +5017,7 @@ const tr: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "Bu kitaplıkta {{size}}",
   "dashboard.storageRootSize": "Burada {{size}}",
+  "dashboard.storageDiskPercent": "Disk %{{percent}} dolu",
   "dashboard.storageRingHint":
     "Bu klasör diskin %{{folder}} kadarını tutuyor. Disk %{{disk}} dolu.",
   "dashboard.tagLow": "DÜŞÜK",

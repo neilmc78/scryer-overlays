@@ -5099,6 +5099,7 @@ const sv: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} i det här biblioteket",
   "dashboard.storageRootSize": "{{size}} här",
+  "dashboard.storageDiskPercent": "Disken är {{percent}} % full",
   "dashboard.storageRingHint":
     "Den här mappen upptar {{folder}} % av disken. Disken är {{disk}} % full.",
   "dashboard.tagLow": "LÅGT",

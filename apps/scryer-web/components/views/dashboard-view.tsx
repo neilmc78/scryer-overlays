@@ -83,7 +83,9 @@ import {
   formatStorageSize,
   formatTebibytes,
   groupStorageRootsByLibrary,
-  storageRingPercents,
+  formatStoragePercent,
+  storageLibraryBytes,
+  storageTilePercents,
   isProviderCoolingDown,
   isProviderErroring,
   summarizeIndexerHealth,
@@ -1688,7 +1690,7 @@ export function StoragePanel({
             >
               <h3 className="flex min-w-0 items-baseline gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--scry-muted2)]">
                 <span className="min-w-0 truncate">{group.libraryName}</span>
-                <StorageLibrarySize root={group.roots[0]} />
+                <StorageLibrarySize roots={group.roots} />
               </h3>
               <div className="flex flex-wrap gap-2">
                 {group.roots.map((root) => (
@@ -1721,14 +1723,14 @@ export function StoragePanel({
   );
 }
 
-/** A library's own size beside its heading, when the server reported it. */
+/** A library's own size beside its heading: its roots' sizes added up. */
 function StorageLibrarySize({
-  root,
+  roots,
 }: {
-  root: DashboardStorageRoot | undefined;
+  roots: readonly DashboardStorageRoot[];
 }) {
   const t = useTranslate();
-  const size = formatStorageSize(root?.libraryBytes);
+  const size = formatStorageSize(storageLibraryBytes(roots));
   if (!size) {
     return null;
   }
@@ -1757,9 +1759,15 @@ function StorageRootTile({
   compact: boolean;
 }) {
   const t = useTranslate();
-  // The disk's fullness is the tile's reading: the percentage, the tone and
-  // the filled arc. The folder's own files are shown as their part of it.
-  const { diskPercent: percent, folderPercent } = storageRingPercents(root);
+  // The ring and its big figure are this folder's own share of the disk, so
+  // roots on one disk read differently. The disk's fullness sets the warning
+  // tone and tag and is shown beneath as secondary text.
+  const {
+    ringPercent,
+    diskPercent: percent,
+    isOwnShare,
+  } = storageTilePercents(root);
+  const folderPercent = isOwnShare ? ringPercent : null;
   const { tone, tag } = usageTone(percent ?? 0);
   const toneStyle = usageToneStyle(tone);
   const tagTone = percent === null ? null : usageTagBadgeTone(tag);
@@ -1789,11 +1797,7 @@ function StorageRootTile({
   return (
     <div className="flex min-w-0 flex-[1_1_196px] items-center gap-2 rounded-lg border border-border px-2 py-1.5">
       <span className="flex shrink-0" title={ringHint}>
-        <StorageUsageRing
-          percent={percent}
-          folderPercent={folderPercent}
-          folderColor={folderColor}
-        />
+        <StorageUsageRing percent={ringPercent} tonePercent={percent} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -1829,7 +1833,7 @@ function StorageRootTile({
               color: percent === null ? "var(--scry-muted2)" : toneStyle.text,
             }}
           >
-            {percent === null ? "—" : `${Math.round(percent)}%`}
+            {formatStoragePercent(ringPercent)}
           </span>
         </div>
         {compact ? null : (
@@ -1859,6 +1863,16 @@ function StorageRootTile({
               <span>{t("dashboard.storageUnavailable")}</span>
             ) : (
               <>
+                {isOwnShare ? (
+                  <span
+                    className="shrink-0 tabular-nums"
+                    data-testid="storage-disk-percent"
+                  >
+                    {t("dashboard.storageDiskPercent", {
+                      percent: Math.round(percent),
+                    })}
+                  </span>
+                ) : null}
                 <span className="min-w-0 truncate tabular-nums">
                   {t("dashboard.storageUsage", {
                     used: usedTib ?? "—",

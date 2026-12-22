@@ -5103,6 +5103,7 @@ const sr: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} у овој библиотеци",
   "dashboard.storageRootSize": "{{size}} овде",
+  "dashboard.storageDiskPercent": "Диск је пун {{percent}}%",
   "dashboard.storageRingHint":
     "Ова фасцикла заузима {{folder}}% диска. Диск је пун {{disk}}%.",
   "dashboard.tagLow": "НИСКО",

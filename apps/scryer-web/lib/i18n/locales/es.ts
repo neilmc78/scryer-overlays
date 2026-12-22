@@ -4883,6 +4883,7 @@ const es: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} en esta biblioteca",
   "dashboard.storageRootSize": "{{size}} aquí",
+  "dashboard.storageDiskPercent": "Disco lleno al {{percent}} %",
   "dashboard.storageRingHint":
     "Esta carpeta ocupa el {{folder}} % del disco. El disco está lleno al {{disk}} %.",
   "dashboard.tagLow": "BAJO",

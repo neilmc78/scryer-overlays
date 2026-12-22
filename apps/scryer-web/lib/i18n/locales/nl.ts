@@ -4772,6 +4772,7 @@ const nl: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "{{size}} in deze bibliotheek",
   "dashboard.storageRootSize": "{{size}} hier",
+  "dashboard.storageDiskPercent": "Schijf voor {{percent}}% vol",
   "dashboard.storageRingHint":
     "Deze map beslaat {{folder}}% van de schijf. De schijf is voor {{disk}}% vol.",
   "dashboard.tagLow": "LAAG",
