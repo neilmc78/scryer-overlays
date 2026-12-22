@@ -4637,6 +4637,7 @@ const zh_CN: LocaleDictionary = {
   "dashboard.storageUsage": "{{used}}/{{total}} TiB",
   "dashboard.storageLibrarySize": "此媒体库占 {{size}}",
   "dashboard.storageRootSize": "此处 {{size}}",
+  "dashboard.storageDiskPercent": "磁盘已用 {{percent}}%",
   "dashboard.storageRingHint":
     "此文件夹占磁盘的 {{folder}}%，磁盘已用 {{disk}}%。",
   "dashboard.tagLow": "偏低",
