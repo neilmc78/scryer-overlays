@@ -9,7 +9,7 @@ use scryer_domain::{
 use tokio::time::Instant;
 
 use super::*;
-use crate::{MediaServerCatalogItem, MediaServerCatalogItemKind};
+use crate::{MediaServerCatalogItem, MediaServerCatalogItemKind, MediaServerTitleVersion};
 
 const PLAYBACK_RECONCILIATION_INTERVAL: Duration = Duration::from_hours(24);
 const PLAYBACK_EVENT_SUBSCRIBER: &str = "media-server-playback-refresh";
@@ -523,7 +523,7 @@ impl AppUseCase {
             .scan_media_server_catalog(connection)
             .await?;
         let catalog = CatalogIndex::build(catalog).await?;
-        let mappings = self
+        let (mappings, versions) = self
             .playback_mappings_for_catalog(connection, &catalog)
             .await?;
         let count = mappings.len();
@@ -534,6 +534,11 @@ impl AppUseCase {
             .integrations
             .media_server_connections
             .replace_playback_items_for_connection(&connection.id, mappings)
+            .await?;
+        self.services
+            .integrations
+            .media_server_connections
+            .replace_title_versions_for_connection(&connection.id, versions)
             .await?;
         self.request_episode_item_pushes(&overlay_titles);
         Ok(count)
@@ -649,11 +654,13 @@ impl AppUseCase {
         }
     }
 
+    /// The item of every matched title, season and episode, and the separate
+    /// items of each movie the server keeps several of.
     async fn playback_mappings_for_catalog(
         &self,
         connection: &MediaServerConnection,
         catalog: &CatalogIndex,
-    ) -> AppResult<Vec<MediaServerPlaybackItem>> {
+    ) -> AppResult<(Vec<MediaServerPlaybackItem>, Vec<MediaServerTitleVersion>)> {
         // Playback mapping matches a title to a provider item by name, year and
         // facet, so this all-title read skips the canonical-tag hydration.
         let titles = self
@@ -669,6 +676,7 @@ impl AppUseCase {
             .await?;
         let now = Utc::now();
         let mut mappings = Vec::new();
+        let mut versions = Vec::new();
 
         // Titles are matched a page at a time, and the episodes of a page's
         // matched series are read in one batched statement.
@@ -713,6 +721,19 @@ impl AppUseCase {
                         now,
                     ));
                 }
+                if kind == MediaServerCatalogItemKind::Movie && matched_item.is_none() {
+                    versions.extend(
+                        catalog
+                            .movie_versions(&title_external_ids(title))
+                            .into_iter()
+                            .map(|item| MediaServerTitleVersion {
+                                connection_id: connection.id.clone(),
+                                title_id: title.id.clone(),
+                                provider_item_id: item.provider_item_id.clone(),
+                                edition: item.edition.clone(),
+                            }),
+                    );
+                }
                 if kind != MediaServerCatalogItemKind::Series {
                     continue;
                 }
@@ -740,7 +761,7 @@ impl AppUseCase {
                 seasons.push_into(&mut mappings, connection, now);
             }
         }
-        Ok(mappings)
+        Ok((mappings, versions))
     }
 
     async fn playback_mappings_for_catalog_entities(
@@ -1041,13 +1062,35 @@ impl CatalogIndex {
             .map(|position| &self.items[position])
     }
 
-    /// TMDB ids decide alone when any item carries one of them; otherwise
-    /// every id counts. Either way the match must name one provider item.
+    /// The provider's items for a movie that it keeps several of, one entry
+    /// each. Empty when it keeps one or none.
+    fn movie_versions(&self, ids: &[ExternalId]) -> Vec<&MediaServerCatalogItem> {
+        let mut seen = HashSet::new();
+        let items = self
+            .title_match_positions(ids, MediaServerCatalogItemKind::Movie)
+            .into_iter()
+            .map(|position| &self.items[position])
+            .filter(|item| seen.insert(item.provider_item_id.as_str()))
+            .collect::<Vec<_>>();
+        if items.len() < 2 { Vec::new() } else { items }
+    }
+
+    /// The match must name one provider item.
     fn title_match_position(
         &self,
         ids: &[ExternalId],
         kind: MediaServerCatalogItemKind,
     ) -> Option<usize> {
+        self.unique_position(self.title_match_positions(ids, kind))
+    }
+
+    /// TMDB ids decide alone when any item carries one of them; otherwise
+    /// every id counts.
+    fn title_match_positions(
+        &self,
+        ids: &[ExternalId],
+        kind: MediaServerCatalogItemKind,
+    ) -> Vec<usize> {
         let expected = ids
             .iter()
             .map(|id| (normalize_source(&id.source), normalize_value(&id.value)))
@@ -1072,9 +1115,9 @@ impl CatalogIndex {
         };
         let tmdb = positions_for(true);
         if !tmdb.is_empty() {
-            return self.unique_position(tmdb);
+            return tmdb;
         }
-        self.unique_position(positions_for(false))
+        positions_for(false)
     }
 
     fn episode_match(
@@ -1203,6 +1246,7 @@ mod tests {
             season_number: None,
             episode_number: None,
             episode_number_end: None,
+            edition: None,
         }
     }
 
@@ -1355,6 +1399,39 @@ mod tests {
                 .episode_number_match_position(2, 5, "series-2")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_movie_with_several_items_has_versions_and_still_no_match() {
+        let edition = |id: &str, tmdb: &str, edition: Option<&str>| MediaServerCatalogItem {
+            edition: edition.map(Into::into),
+            ..catalog_item(MediaServerCatalogItemKind::Movie, id, &[("tmdb", tmdb)])
+        };
+        let index = CatalogIndex::new(vec![
+            edition("1", "78", Some("Final Cut")),
+            // The same item listed twice is one version.
+            edition("1", "78", Some("Final Cut")),
+            edition("2", "78", None),
+            edition("3", "949", None),
+            edition("3", "949", None),
+        ]);
+        let movie = |tmdb: &str| vec![ExternalId::new("tmdb", tmdb)];
+
+        assert_eq!(
+            index
+                .movie_versions(&movie("78"))
+                .into_iter()
+                .map(|item| (item.provider_item_id.as_str(), item.edition.as_deref()))
+                .collect::<Vec<_>>(),
+            [("1", Some("Final Cut")), ("2", None)]
+        );
+        assert!(
+            index
+                .title_match_position(&movie("78"), MediaServerCatalogItemKind::Movie)
+                .is_none()
+        );
+        assert!(index.movie_versions(&movie("949")).is_empty());
+        assert!(index.movie_versions(&movie("1")).is_empty());
     }
 
     fn episode_item(

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   editionCardPosterUrl,
   editionCards,
+  playbackLinksForEdition,
   type TitleEdition,
 } from "./edition-cards.ts";
 
@@ -68,4 +69,21 @@ test("an edition card asks for its own poster", () => {
     elsewhere,
   );
   assert.equal(editionCardPosterUrl(null, edition("a", "A")), null);
+});
+
+test("an open edition is watched as that edition", () => {
+  const plex = (editionKey: string) => ({ connectionId: "plex", editionKey });
+  const silo = { connectionId: "silo", editionKey: null };
+  const links = [plex(""), plex("final_cut"), plex("workprint"), silo];
+
+  // The movie as a whole offers every edition.
+  assert.deepEqual(playbackLinksForEdition(links, null), links);
+  assert.deepEqual(playbackLinksForEdition(links, "final_cut"), [
+    plex("final_cut"),
+    silo,
+  ]);
+  // The files that name no edition are one of its own.
+  assert.deepEqual(playbackLinksForEdition(links, ""), [plex(""), silo]);
+  // A server without that edition still offers what it has.
+  assert.deepEqual(playbackLinksForEdition(links, "imax"), links);
 });

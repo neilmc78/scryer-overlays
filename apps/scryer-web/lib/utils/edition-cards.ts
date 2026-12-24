@@ -82,3 +82,34 @@ export function editionCardPosterUrl(
   }
   return `${path}?edition=${encodeURIComponent(edition.key)}`;
 }
+
+/** The part of a watch link that says which edition of a movie it opens. */
+export type EditionPlaybackLink = {
+  connectionId: string;
+  /** Null or absent when the server keeps one item for the whole movie. */
+  editionKey?: string | null;
+};
+
+/**
+ * The watch links to offer while `editionKey`'s card is the open one. A server
+ * that keeps an item per edition gives that edition's link; one that does not
+ * have it still gives all of its links, as does any server while the movie is
+ * open as a whole (`null`).
+ */
+export function playbackLinksForEdition<TLink extends EditionPlaybackLink>(
+  links: readonly TLink[],
+  editionKey: string | null,
+): TLink[] {
+  if (editionKey === null) {
+    return [...links];
+  }
+  const withEdition = new Set(
+    links
+      .filter((link) => link.editionKey === editionKey)
+      .map((link) => link.connectionId),
+  );
+  return links.filter(
+    (link) =>
+      !withEdition.has(link.connectionId) || link.editionKey === editionKey,
+  );
+}

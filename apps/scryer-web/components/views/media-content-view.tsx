@@ -207,7 +207,11 @@ import { persistOverviewWindowScroll } from "@/lib/hooks/use-overview-window-scr
 import { releaseSupportsAdditionalFileQueue } from "@/lib/utils/release-queue-scope";
 import type { LocalPathStyle } from "@/lib/utils/local-path-style";
 import type { ContentViewMode } from "./media-content/content-view-mode";
-import type { TitleEdition } from "@/lib/utils/edition-cards";
+import {
+  editionCardPosterUrl,
+  playbackLinksForEdition,
+  type TitleEdition,
+} from "@/lib/utils/edition-cards";
 import { catalogViewModeOptions } from "@/lib/utils/catalog-view-preferences";
 import {
   INITIAL_GRAPH_PAGING_STATE,
@@ -1109,7 +1113,7 @@ function TitleContextReleaseSearchPanel({
 
 function TitleContextPanel({
   id,
-  highlightedFileIds,
+  openedEdition = null,
   title,
   discoveryGroups,
   libraries,
@@ -1160,8 +1164,8 @@ function TitleContextPanel({
   className,
 }: {
   id?: string;
-  /** Files of the edition whose card opened the title. */
-  highlightedFileIds?: readonly string[];
+  /** The edition whose card opened the title, null for the whole movie. */
+  openedEdition?: TitleEdition | null;
   title: TitleRecord | null;
   discoveryGroups: CatalogDiscoveryGroup[];
   libraries: LibraryRecord[];
@@ -1471,7 +1475,12 @@ function TitleContextPanel({
     );
   }
 
-  const posterUrl = selectPosterVariantUrl(title.posterUrl, "w250");
+  // An edition opened from its own card is shown and watched as that edition.
+  const posterUrl = editionCardPosterUrl(title.posterUrl, openedEdition);
+  const playbackLinks = playbackLinksForEdition(
+    title.playbackLinks ?? [],
+    openedEdition?.key ?? null,
+  );
   const moviePoster = (
     <TitlePosterSlot
       src={posterUrl}
@@ -1555,9 +1564,9 @@ function TitleContextPanel({
             onClose={onClearSelection}
             leadingAction={titleListDisclosure}
             headerActions={
-              (title.playbackLinks?.length ?? 0) > 0 ? (
+              playbackLinks.length > 0 ? (
                 <WatchInMediaServerMenu
-                  links={title.playbackLinks}
+                  links={playbackLinks}
                   showLabel
                   className="justify-end"
                 />
@@ -1858,7 +1867,7 @@ function TitleContextPanel({
             }
           >
             <MediaFilesOnDiskPanel
-              highlightedFileIds={highlightedFileIds}
+              highlightedFileIds={openedEdition?.mediaFileIds}
               emptyMessage={t("title.noFilesTracked")}
               emptyHint={t("title.noFilesTrackedHint")}
               mediaFiles={titleMediaFiles}
@@ -3723,22 +3732,25 @@ export function MediaContentView({
         </Button>
       ) : null}
       {view === "movies" && effectiveViewMode === "poster" ? (
-        <Button
-          type="button"
+        <ToggleGroup
+          type="multiple"
           variant="outline"
-          aria-pressed={splitEditions}
-          aria-label={t("title.editionCards")}
-          title={t("title.editionCards")}
-          onClick={() => setSplitEditions(!splitEditions)}
-          className={cn(
-            "h-[2.8125rem] w-[2.8125rem] shrink-0 rounded-[11px] border px-0 shadow-none",
-            splitEditions
-              ? "!border-[rgba(var(--scry-accent-rgb),0.55)] bg-primary text-primary-foreground hover:bg-primary/90"
-              : "border-[var(--scry-border2)] bg-[var(--scry-inset)] text-[var(--scry-accent-text)] hover:bg-[var(--scry-hover)]",
-          )}
+          value={splitEditions ? ["editions"] : []}
+          onValueChange={(value) => setSplitEditions(value.length > 0)}
+          size="sm"
+          className="h-[2.8125rem] w-auto shrink-0 justify-center rounded-[11px] border !border-[rgba(var(--scry-accent-rgb),0.55)] bg-[var(--scry-inset)] p-[0.28125rem] shadow-none"
         >
-          <Layers className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
-        </Button>
+          <ToggleGroupItem
+            value="editions"
+            variant="outline"
+            size="sm"
+            aria-label={t("title.editionCards")}
+            title={t("title.editionCards")}
+            className="h-9 w-9 px-0"
+          >
+            <Layers className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
+          </ToggleGroupItem>
+        </ToggleGroup>
       ) : null}
       <ToggleGroup
         type="single"
@@ -4683,7 +4695,7 @@ export function MediaContentView({
                 ) : (
                   <TitleContextPanel
                     id={selectedTitleContextPanelId}
-                    highlightedFileIds={selectedEdition?.mediaFileIds}
+                    openedEdition={selectedEdition}
                     title={activeOverviewTitle}
                     discoveryGroups={deferredCatalogDiscoveryGroups}
                     libraries={libraries}

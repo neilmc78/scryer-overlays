@@ -4815,3 +4815,20 @@ kind = "sql"
 file = "postgres/migrations/9101_domain_event_file_changes.sql"
 engine = "postgres"
 scope = "all"
+
+[[migration]]
+version = 9102
+description = "media server title versions for watch links"
+checksum_algo = "blake3"
+
+[[migration.steps]]
+kind = "sql"
+file = "migrations/9102_media_server_title_versions.sql"
+engine = "sqlite"
+scope = "all"
+
+[[migration.steps]]
+kind = "sql"
+file = "postgres/migrations/9102_media_server_title_versions.sql"
+engine = "postgres"
+scope = "all"
