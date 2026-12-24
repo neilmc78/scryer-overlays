@@ -12,6 +12,7 @@ feature/download-row-actions
 feature/library-storage-usage
 feature/arr-compat-history
 feature/edition-cards
+feature/plex-edition-links
 tweaks/daffodil
 # Retired: feature/plex-sync-collection-overlays (upstream 0.24.0 ships poster
 # overlays; its 9001-9007 tables were renamed legacy_* on the live database).
