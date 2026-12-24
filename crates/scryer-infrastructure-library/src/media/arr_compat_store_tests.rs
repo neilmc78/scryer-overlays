@@ -223,6 +223,8 @@ mod history {
             "download_import_artifacts",
             "titles",
             "downloads",
+            "c",
+            "domain_event_file_changes",
         ] {
             assert!(
                 !lines.iter().any(|line| line == &format!("SCAN {table}")),
@@ -244,6 +246,12 @@ mod history {
             history_statements(&query(&all, by_download.clone()), HistoryDialect::Sqlite);
         assert!(filtered.total.is_some());
         assert_eq!(filtered.fetch, 10);
+        let (page, _) =
+            history_statements(&query(&all, by_download.clone()), HistoryDialect::Sqlite).page;
+        assert!(
+            !page.contains("domain_event_file_changes"),
+            "no download names a rename or deletion: {page}"
+        );
         let lines = plans(&pool, &query(&all, by_download)).await;
         println!("downloadId: {lines:#?}");
         assert_uses(
@@ -269,6 +277,7 @@ mod history {
                 "idx_download_submissions_episode_submitted_at",
                 "idx_download_submission_episode_links_episode_download",
                 "idx_download_import_artifacts_episode",
+                "idx_domain_event_file_change_episodes_episode",
             ],
         );
         // One episode's own grabs and failures are sought by the episode,
@@ -295,6 +304,7 @@ mod history {
             &[
                 "idx_download_submissions_title_request_signature",
                 "idx_download_import_artifacts_title",
+                "idx_domain_event_file_changes_title_kind_occurred",
             ],
         );
 
@@ -310,6 +320,14 @@ mod history {
             (
                 ArrHistoryEvent::DownloadFolderImported,
                 "idx_download_import_artifacts_retention",
+            ),
+            (
+                ArrHistoryEvent::FileRenamed,
+                "idx_domain_event_file_changes_kind_occurred",
+            ),
+            (
+                ArrHistoryEvent::FileDeleted,
+                "idx_domain_event_file_changes_kind_occurred",
             ),
         ] {
             let unfiltered = query(&[event], ArrHistoryFilter::default());
@@ -445,6 +463,7 @@ mod history {
         for predicate in [
             crate::media::arr_compat_store::ORPHANED_SUBMISSION_HISTORY_ID_PREDICATE,
             crate::media::arr_compat_store::ORPHANED_IMPORT_HISTORY_ID_PREDICATE,
+            crate::media::arr_compat_store::ORPHANED_FILE_CHANGE_HISTORY_ID_PREDICATE,
         ] {
             let lines = plan(
                 &pool,
@@ -461,6 +480,306 @@ mod history {
                 "the probe must seek the unique key by kind: {lines:#?}"
             );
         }
+    }
+
+    async fn seed_title(pool: &sqlx::SqlitePool, id: &str, library_id: &str, facet: &str) {
+        exec(
+            pool,
+            &format!(
+                "INSERT OR IGNORE INTO libraries (id, facet, name, slug, is_default, created_at,
+                                                  updated_at)
+                 VALUES ('{library_id}', '{facet}', '{library_id}', '{library_id}', 0,
+                         '2024-01-01T00:00:00Z', '2024-01-01T00:00:00Z')"
+            ),
+        )
+        .await;
+        exec(
+            pool,
+            &format!(
+                "INSERT INTO library_roots
+                     (id, library_id, path, normalized_path, is_default, created_at, updated_at)
+                 VALUES ('root-{id}', '{library_id}', '/lib/{id}', '/lib/{id}', 1,
+                         '2024-01-01T00:00:00Z', '2024-01-01T00:00:00Z')"
+            ),
+        )
+        .await;
+        exec(
+            pool,
+            &format!(
+                "INSERT INTO titles (id, library_id, root_folder_id, name, facet, created_at)
+                 VALUES ('{id}', '{library_id}', 'root-{id}', '{id}', '{facet}',
+                         '2024-01-01T00:00:00Z')"
+            ),
+        )
+        .await;
+    }
+
+    /// One file change row as the append writes it, with its episode links.
+    #[allow(clippy::too_many_arguments)]
+    async fn seed_change(
+        pool: &sqlx::SqlitePool,
+        id: &str,
+        sequence: i64,
+        kind: &str,
+        occurred_at: &str,
+        title_id: &str,
+        reason: Option<&str>,
+        episodes: &[&str],
+    ) {
+        let reason = reason.map_or("NULL".to_owned(), |reason| format!("'{reason}'"));
+        exec(
+            pool,
+            &format!(
+                "INSERT INTO domain_event_file_changes
+                     (id, event_sequence, change_kind, occurred_at, title_id, facet, file_id,
+                      path, source_path, delete_reason, source_title)
+                 VALUES ('{id}', {sequence}, '{kind}', '{occurred_at}', '{title_id}', 'series',
+                         'file-{id}', '/lib/new-{id}.mkv',
+                         CASE WHEN '{kind}' = 'renamed' THEN '/lib/old-{id}.mkv' END,
+                         {reason}, 'Show (2020)')"
+            ),
+        )
+        .await;
+        for episode in episodes {
+            exec(
+                pool,
+                &format!(
+                    "INSERT INTO domain_event_file_change_episodes (change_id, episode_id)
+                     VALUES ('{id}', '{episode}')"
+                ),
+            )
+            .await;
+        }
+    }
+
+    /// Renames and deletions read back newest first with their own fields,
+    /// filtered by episode and title and kept to the readable libraries.
+    #[tokio::test]
+    async fn file_changes_page_newest_first_within_scope() {
+        let (store, pool) = store().await;
+        seed_title(&pool, "show", "lib-a", "series").await;
+        seed_title(&pool, "hidden", "lib-z", "series").await;
+        seed_change(
+            &pool,
+            "1:0",
+            1,
+            "renamed",
+            "2024-03-01T00:00:00+00:00",
+            "show",
+            None,
+            &["ep-1", "ep-2"],
+        )
+        .await;
+        seed_change(
+            &pool,
+            "2:0",
+            2,
+            "deleted",
+            "2024-03-02T00:00:00+00:00",
+            "show",
+            Some("Upgrade"),
+            &["ep-2"],
+        )
+        .await;
+        seed_change(
+            &pool,
+            "3:0",
+            3,
+            "deleted",
+            "2024-03-03T00:00:00+00:00",
+            "hidden",
+            Some("Manual"),
+            &["ep-9"],
+        )
+        .await;
+        // A reason this build does not know reads as none, not as an error.
+        seed_change(
+            &pool,
+            "4:0",
+            4,
+            "deleted",
+            "2024-03-04T00:00:00+00:00",
+            "show",
+            Some("Recycled"),
+            &[],
+        )
+        .await;
+
+        let events = [ArrHistoryEvent::FileRenamed, ArrHistoryEvent::FileDeleted];
+        let mut unfiltered = query(&events, ArrHistoryFilter::default());
+        unfiltered.offset = 0;
+        let page = store.history_page(&unfiltered).await.unwrap();
+        let read: Vec<(&str, ArrHistoryEvent)> = page
+            .rows
+            .iter()
+            .map(|row| (row.source_id.as_str(), row.event))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                ("4:0", ArrHistoryEvent::FileDeleted),
+                ("2:0", ArrHistoryEvent::FileDeleted),
+                ("1:0", ArrHistoryEvent::FileRenamed),
+            ]
+        );
+        assert_eq!(page.total, 3);
+        let renamed = &page.rows[2];
+        assert_eq!(renamed.path.as_deref(), Some("/lib/new-1:0.mkv"));
+        assert_eq!(renamed.source_path.as_deref(), Some("/lib/old-1:0.mkv"));
+        assert_eq!(renamed.episode_id.as_deref(), Some("ep-1"));
+        assert_eq!(renamed.download_id, None);
+        assert_eq!(renamed.file_id.as_deref(), Some("file-1:0"));
+        assert_eq!(
+            page.rows[1].delete_reason,
+            Some(scryer_application::arr_compat::file_changes::FileDeleteReason::Upgrade)
+        );
+        assert_eq!(page.rows[0].delete_reason, None);
+
+        // One episode's history names that episode, even on a change of
+        // several, and counts exactly.
+        let mut by_episode = query(
+            &events,
+            ArrHistoryFilter {
+                episode: Some(ArrHistoryEpisode {
+                    episode_id: "ep-2".into(),
+                    title_id: "show".into(),
+                }),
+                ..Default::default()
+            },
+        );
+        by_episode.offset = 0;
+        let page = store.history_page(&by_episode).await.unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(
+            page.rows
+                .iter()
+                .map(|row| (row.source_id.as_str(), row.episode_id.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![("2:0", Some("ep-2")), ("1:0", Some("ep-2"))]
+        );
+
+        // A title outside the readable libraries is never read.
+        let mut by_title = query(
+            &events,
+            ArrHistoryFilter {
+                title_ids: Some(ids(&["hidden"])),
+                ..Default::default()
+            },
+        );
+        by_title.offset = 0;
+        let page = store.history_page(&by_title).await.unwrap();
+        assert_eq!(page.total, 0);
+        assert!(page.rows.is_empty());
+
+        // No download names a rename or deletion.
+        let mut by_download = query(
+            &events,
+            ArrHistoryFilter {
+                download_id: Some("job-1".into()),
+                ..Default::default()
+            },
+        );
+        by_download.offset = 0;
+        assert!(
+            store
+                .history_page(&by_download)
+                .await
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+    }
+
+    /// A file change goes once its domain event is gone, its episode links
+    /// with it and its history id after; the changes of kept events, their
+    /// links and ids, and ids of every other kind stay.
+    #[tokio::test]
+    async fn file_changes_and_their_ids_are_pruned_with_their_events() {
+        let (store, pool) = store().await;
+        exec(
+            &pool,
+            "INSERT INTO domain_events
+                 (sequence, event_id, occurred_at, actor_kind, schema_version, stream_kind,
+                  stream_id, event_type, payload_json)
+             VALUES (7, 'kept-event', '2024-01-01T00:00:00Z', 'system', 1, 'title', 'show',
+                     'media_file_renamed', X'00')",
+        )
+        .await;
+        seed_change(
+            &pool,
+            "7:0",
+            7,
+            "renamed",
+            "2024-01-01T00:00:00+00:00",
+            "show",
+            None,
+            &["ep-1"],
+        )
+        .await;
+        seed_change(
+            &pool,
+            "8:0",
+            8,
+            "deleted",
+            "2024-01-02T00:00:00+00:00",
+            "show",
+            Some("Manual"),
+            &["ep-1", "ep-2"],
+        )
+        .await;
+        // A link whose change was never stored is an orphan as well.
+        exec(
+            &pool,
+            "INSERT INTO domain_event_file_change_episodes (change_id, episode_id)
+             VALUES ('9:0', 'ep-3')",
+        )
+        .await;
+        store
+            .arr_ids(ArrIdKind::HistoryRename, &ids(&["7:0"]))
+            .await
+            .unwrap();
+        store
+            .arr_ids(ArrIdKind::HistoryDelete, &ids(&["8:0"]))
+            .await
+            .unwrap();
+        store
+            .arr_ids(ArrIdKind::Episode, &ids(&["8:0"]))
+            .await
+            .unwrap();
+
+        let housekeeping =
+            crate::media::libraries::state_store::HousekeepingStore::new(store.datastore.clone());
+        housekeeping
+            .delete_stale_workflow_operations(7, 30)
+            .await
+            .unwrap();
+
+        let changes: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM domain_event_file_changes ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(changes, vec!["7:0".to_owned()]);
+        let links: Vec<(String, String)> = sqlx::query_as(
+            "SELECT change_id, episode_id FROM domain_event_file_change_episodes
+              ORDER BY change_id, episode_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(links, vec![("7:0".to_owned(), "ep-1".to_owned())]);
+        let left: Vec<(String, String)> =
+            sqlx::query_as("SELECT kind, scryer_id FROM arr_compat_ids ORDER BY kind, scryer_id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            left,
+            vec![
+                ("episode".to_owned(), "8:0".to_owned()),
+                ("history_rename".to_owned(), "7:0".to_owned()),
+            ]
+        );
     }
 }
 

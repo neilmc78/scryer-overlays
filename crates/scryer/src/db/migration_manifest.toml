@@ -4798,3 +4798,20 @@ kind = "sql"
 file = "postgres/migrations/0385_arr_compat_history_indexes.sql"
 engine = "postgres"
 scope = "all"
+
+[[migration]]
+version = 9101
+description = "domain event file changes for arr compatibility history"
+checksum_algo = "blake3"
+
+[[migration.steps]]
+kind = "sql"
+file = "migrations/9101_domain_event_file_changes.sql"
+engine = "sqlite"
+scope = "all"
+
+[[migration.steps]]
+kind = "sql"
+file = "postgres/migrations/9101_domain_event_file_changes.sql"
+engine = "postgres"
+scope = "all"

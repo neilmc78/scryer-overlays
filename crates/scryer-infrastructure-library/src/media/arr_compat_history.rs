@@ -29,6 +29,19 @@
 //!   failures `idx_download_submissions_tracked_state_at`, and imports
 //!   `idx_download_import_artifacts_retention`, newest first.
 //!
+//! File renames and deletions read `domain_event_file_changes`, one row per
+//! file written with its domain event:
+//!
+//! - by episode: through `idx_domain_event_file_change_episodes_episode` to
+//!   the change by its primary key;
+//! - by movie or series: through
+//!   `idx_domain_event_file_changes_title_kind_occurred`;
+//! - with no filter: walking `idx_domain_event_file_changes_kind_occurred`,
+//!   newest first.
+//!
+//! They are not read when a `downloadId` filter is set: no download names
+//! them.
+//!
 //! The filtered shapes sort the rows of one download, episode, series or
 //! movie after the seek; those are few. The library and facet scope is
 //! checked per row through the titles primary key, and every other join is
@@ -39,6 +52,7 @@
 //! title, the import's submission, its download and its title.
 
 use scryer_application::AppResult;
+use scryer_application::arr_compat::file_changes::{FileChangeKind, FileDeleteReason};
 use scryer_application::arr_compat::{
     ArrHistoryEvent, ArrHistoryGrab, ArrHistoryGrabRecord, ArrHistoryQuery, ArrHistoryRow,
     ArrHistoryRows, ArrHistoryTitleRef, ArrIdKind,
@@ -48,7 +62,12 @@ use crate::queries::sql_runtime::{SqlArg, SqlRow, SqlRuntime, StoreDatastore};
 
 /// The columns every branch emits, in order.
 const COLUMNS: &str = "event_kind, source_id, download_id, episode_id, title_id, source_title,
-    event_at, file_id, download_folder, dropped_path, imported_path";
+    event_at, file_id, download_folder, dropped_path, imported_path, path, source_path,
+    delete_reason";
+
+/// The columns only file changes fill, as the other branches emit them.
+const NO_FILE_CHANGE_COLUMNS: &str = "CAST(NULL AS TEXT) AS path,
+    CAST(NULL AS TEXT) AS source_path, CAST(NULL AS TEXT) AS delete_reason";
 
 /// The database a statement is written for. The statements differ only in
 /// how an import's download folder is read from its JSON payload.
@@ -87,6 +106,9 @@ impl HistoryDialect {
 struct Branch {
     from_where: String,
     select: String,
+    /// Binds of `select`, which precede those of `from_where`. The counts
+    /// read `from_where` alone.
+    select_args: Vec<SqlArg>,
     args: Vec<SqlArg>,
 }
 
@@ -195,8 +217,10 @@ fn submission_branch(
                     s.title_id AS title_id, s.source_title AS source_title,
                     {date} AS event_at, CAST(NULL AS TEXT) AS file_id,
                     CAST(NULL AS TEXT) AS download_folder,
-                    CAST(NULL AS TEXT) AS dropped_path, CAST(NULL AS TEXT) AS imported_path"
+                    CAST(NULL AS TEXT) AS dropped_path, CAST(NULL AS TEXT) AS imported_path,
+                    {NO_FILE_CHANGE_COLUMNS}"
         ),
+        select_args: Vec::new(),
         args,
     }
 }
@@ -246,9 +270,73 @@ fn import_branch(query: &ArrHistoryQuery, dialect: HistoryDialect) -> Branch {
                     COALESCE(s.source_title, a.normalized_file_name) AS source_title,
                     a.created_at AS event_at, a.imported_media_file_id AS file_id,
                     {} AS download_folder,
-                    a.relative_path AS dropped_path, mf.file_path AS imported_path",
+                    a.relative_path AS dropped_path, mf.file_path AS imported_path,
+                    {NO_FILE_CHANGE_COLUMNS}",
             dialect.download_folder()
         ),
+        select_args: Vec::new(),
+        args,
+    }
+}
+
+/// The row kind a file change branch emits for `kind`.
+fn file_change_row_kind(kind: FileChangeKind) -> &'static str {
+    match kind {
+        FileChangeKind::Renamed => "renamed",
+        FileChangeKind::Deleted => "deleted",
+    }
+}
+
+/// A rename or deletion branch. Never built with a `downloadId` filter.
+fn file_change_branch(query: &ArrHistoryQuery, kind: FileChangeKind) -> Branch {
+    let mut args = Vec::new();
+    let mut select_args = Vec::new();
+    // The kind is a stored code from the one enum, so it is written into the
+    // statement: SQLite seeks the kind index on a literal as on a bind, and
+    // the statement reads the same in plans and logs.
+    let mut clauses = vec![format!("c.change_kind = '{}'", kind.as_str())];
+    clauses.push(scope_clause(query, &mut args));
+    let episode_id = match &query.filter.episode {
+        Some(episode) => {
+            clauses.push(
+                "c.id IN (SELECT l.change_id FROM domain_event_file_change_episodes l
+                           WHERE l.episode_id = {})"
+                    .to_owned(),
+            );
+            args.push(SqlArg::Text(episode.episode_id.clone()));
+            // The record of one episode names that episode.
+            select_args.push(SqlArg::Text(episode.episode_id.clone()));
+            "CAST({} AS TEXT)".to_owned()
+        }
+        // A change of several episodes names the first, as a grab of several
+        // does not; read by the links primary key.
+        None => "(SELECT MIN(l.episode_id) FROM domain_event_file_change_episodes l
+                   WHERE l.change_id = c.id)"
+            .to_owned(),
+    };
+    if let Some(title_ids) = &query.filter.title_ids {
+        clauses.push(format!("c.title_id IN ({})", placeholders(title_ids.len())));
+        args.extend(texts(title_ids));
+    }
+    Branch {
+        from_where: format!(
+            "FROM domain_event_file_changes c
+             JOIN titles t ON t.id = c.title_id
+            WHERE {}",
+            clauses.join(" AND ")
+        ),
+        select: format!(
+            "SELECT '{}' AS event_kind, c.id AS source_id,
+                    CAST(NULL AS TEXT) AS download_id, {episode_id} AS episode_id,
+                    c.title_id AS title_id, c.source_title AS source_title,
+                    c.occurred_at AS event_at, c.file_id AS file_id,
+                    CAST(NULL AS TEXT) AS download_folder,
+                    CAST(NULL AS TEXT) AS dropped_path, CAST(NULL AS TEXT) AS imported_path,
+                    c.path AS path, c.source_path AS source_path,
+                    c.delete_reason AS delete_reason",
+            file_change_row_kind(kind)
+        ),
+        select_args,
         args,
     }
 }
@@ -268,6 +356,14 @@ fn branches(query: &ArrHistoryQuery, dialect: HistoryDialect) -> Vec<Branch> {
                 }
             }
             ArrHistoryEvent::DownloadFolderImported => branches.push(import_branch(query, dialect)),
+            ArrHistoryEvent::FileRenamed if query.filter.download_id.is_none() => {
+                branches.push(file_change_branch(query, FileChangeKind::Renamed));
+            }
+            ArrHistoryEvent::FileDeleted if query.filter.download_id.is_none() => {
+                branches.push(file_change_branch(query, FileChangeKind::Deleted));
+            }
+            // No download names a rename or deletion.
+            ArrHistoryEvent::FileRenamed | ArrHistoryEvent::FileDeleted => {}
         }
     }
     branches
@@ -320,6 +416,7 @@ fn page_statement(
             "SELECT * FROM ({} {} ORDER BY event_at DESC, source_id DESC LIMIT {{}}) b{index}",
             branch.select, branch.from_where
         ));
+        args.extend(branch.select_args);
         args.extend(branch.args);
         args.push(SqlArg::I64(reach));
     }
@@ -354,6 +451,8 @@ fn event_of(kind: &str) -> AppResult<ArrHistoryEvent> {
         "grab" => Ok(ArrHistoryEvent::Grabbed),
         "failed" => Ok(ArrHistoryEvent::DownloadFailed),
         "import" => Ok(ArrHistoryEvent::DownloadFolderImported),
+        "renamed" => Ok(ArrHistoryEvent::FileRenamed),
+        "deleted" => Ok(ArrHistoryEvent::FileDeleted),
         other => Err(scryer_application::AppError::Repository(format!(
             "unknown Arr history row kind {other}"
         ))),
@@ -373,6 +472,14 @@ fn history_row(row: &SqlRow) -> AppResult<ArrHistoryRow> {
         download_folder: row.opt_text("download_folder")?,
         dropped_path: row.opt_text("dropped_path")?,
         imported_path: row.opt_text("imported_path")?,
+        path: row.opt_text("path")?,
+        source_path: row.opt_text("source_path")?,
+        // A code no version of this module wrote reads as no reason, never as
+        // a failed page.
+        delete_reason: row
+            .opt_text("delete_reason")?
+            .as_deref()
+            .and_then(FileDeleteReason::parse),
     })
 }
 
@@ -381,6 +488,13 @@ pub(crate) async fn history_page(
     query: &ArrHistoryQuery,
 ) -> AppResult<ArrHistoryRows> {
     if query.events.is_empty() || query.library_ids.is_empty() || query.facets.is_empty() {
+        return Ok(ArrHistoryRows::default());
+    }
+    // A download names only download events: with none of them asked for,
+    // there is no branch to read.
+    if query.filter.download_id.is_some()
+        && !query.events.iter().any(|event| event.is_download_event())
+    {
         return Ok(ArrHistoryRows::default());
     }
     let statements = history_statements(query, HistoryDialect::of(datastore));
@@ -475,7 +589,15 @@ pub(crate) async fn history_grab(
     let sql = match kind {
         ArrIdKind::HistoryGrab | ArrIdKind::HistoryFailed => GRAB_OF_SUBMISSION_SQL,
         ArrIdKind::HistoryImport => GRAB_OF_IMPORT_SQL,
-        _ => return Ok(None),
+        // Renames and deletions have no download, so no grab to mark failed.
+        ArrIdKind::HistoryRename
+        | ArrIdKind::HistoryDelete
+        | ArrIdKind::RootFolder
+        | ArrIdKind::Title
+        | ArrIdKind::Episode
+        | ArrIdKind::MediaFile
+        | ArrIdKind::Queue
+        | ArrIdKind::DownloadClient => return Ok(None),
     };
     let Some(row) = SqlRuntime::fetch_optional(
         datastore.read_exec(),

@@ -717,6 +717,22 @@ mod tests {
         assert_eq!(versions[upstream - 1] as usize, upstream);
     }
 
+    /// The local block opens at 9101 with the file changes the Sonarr/Radarr
+    /// compatibility history reads: never 9001 to 9007, which databases that
+    /// ran earlier local builds may still hold.
+    #[test]
+    fn domain_event_file_changes_open_the_local_block_at_9101() {
+        let bundle = compile_source_bundle(&source_db_root()).expect("compile migration catalog");
+        let local = bundle
+            .catalog
+            .migrations
+            .iter()
+            .map(|migration| migration.version)
+            .filter(|version| *version >= LOCAL_MIGRATION_FLOOR)
+            .collect::<Vec<_>>();
+        assert_eq!(local, vec![9101]);
+    }
+
     #[test]
     fn import_space_migration_is_registered_for_both_engines() {
         let bundle = compile_source_bundle(&source_db_root()).expect("compile migration catalog");
