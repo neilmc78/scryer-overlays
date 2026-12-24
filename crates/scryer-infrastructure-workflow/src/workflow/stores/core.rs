@@ -137,6 +137,9 @@ pub async fn append_prepared_domain_event_tx(
 pub struct PreparedDomainEvent {
     event_id: String,
     insert_args: Vec<SqlArg>,
+    /// The files the event renamed or deleted, stored beside it in the same
+    /// transaction. Empty for every other event.
+    file_changes: PreparedFileChanges,
     /// Deserialized from the JSON the stored bytes decode to, not copied from
     /// the input: JSON text does not promise to round-trip every value, and an
     /// append must return what a later read returns.
@@ -216,6 +219,7 @@ fn prepare_domain_event_with(
     })?;
     Ok(PreparedDomainEvent {
         event_id: event.event_id.clone(),
+        file_changes: PreparedFileChanges::of(event),
         insert_args: vec![
             SqlArg::Text(event.event_id.clone()),
             SqlArg::Timestamp(event.occurred_at),
@@ -251,7 +255,7 @@ async fn insert_prepared_domain_event_tx(
     event: &PreparedDomainEvent,
     allow_replay: bool,
 ) -> AppResult<Option<DomainEvent>> {
-    SqlRuntime::fetch_optional(
+    let Some(row) = SqlRuntime::fetch_optional(
         SqlExec::Tx(tx),
         &[
             APPEND_DOMAIN_EVENT_INSERT_SQL,
@@ -267,8 +271,98 @@ async fn insert_prepared_domain_event_tx(
         &event.insert_args,
     )
     .await?
-    .map(|row| domain_event_from_envelope_row(&row, event.stored_payload.clone()))
-    .transpose()
+    else {
+        // A replayed event keeps the file changes its first append stored.
+        return Ok(None);
+    };
+    let stored = domain_event_from_envelope_row(&row, event.stored_payload.clone())?;
+    event.file_changes.insert_tx(tx, stored.sequence).await?;
+    Ok(Some(stored))
+}
+
+/// The files one event renamed or deleted, bound and ready to insert once the
+/// event's sequence is known.
+struct PreparedFileChanges {
+    changes: Vec<scryer_application::arr_compat::file_changes::FileChange>,
+    occurred_at: DateTime<Utc>,
+    title_id: Option<String>,
+    facet: Option<String>,
+}
+
+/// Columns of `domain_event_file_changes`, in insert order.
+const FILE_CHANGE_COLUMNS: &str = "id, event_sequence, change_kind, occurred_at, title_id, facet, \
+     file_id, path, source_path, delete_reason, source_title";
+const FILE_CHANGE_WIDTH: usize = 11;
+
+impl PreparedFileChanges {
+    fn of(event: &NewDomainEvent) -> Self {
+        Self {
+            changes: scryer_application::arr_compat::file_changes::file_changes(&event.payload),
+            occurred_at: event.occurred_at,
+            title_id: event.title_id.clone(),
+            facet: event.facet.as_ref().map(|facet| facet.as_str().to_string()),
+        }
+    }
+
+    /// Inserts the changes of the event stored as `sequence`, and the
+    /// episodes each names, in the caller's transaction: one multi-row insert
+    /// per table. An event with no changes writes nothing.
+    async fn insert_tx(&self, tx: &mut SqlTx<'_>, sequence: i64) -> AppResult<()> {
+        if self.changes.is_empty() {
+            return Ok(());
+        }
+        let mut rows = Vec::with_capacity(self.changes.len());
+        let mut episode_rows = Vec::new();
+        for (position, change) in self.changes.iter().enumerate() {
+            let id = file_change_id(sequence, position);
+            for episode_id in &change.episode_ids {
+                episode_rows.push(vec![
+                    SqlArg::Text(id.clone()),
+                    SqlArg::Text(episode_id.clone()),
+                ]);
+            }
+            rows.push(vec![
+                SqlArg::Text(id),
+                SqlArg::I64(sequence),
+                SqlArg::Text(change.kind.as_str().to_string()),
+                SqlArg::Timestamp(self.occurred_at),
+                SqlArg::OptText(self.title_id.clone()),
+                SqlArg::OptText(self.facet.clone()),
+                SqlArg::OptText(change.file_id.clone()),
+                SqlArg::OptText(change.path.clone()),
+                SqlArg::OptText(change.source_path.clone()),
+                SqlArg::OptText(
+                    change
+                        .delete_reason
+                        .map(|reason| reason.as_str().to_string()),
+                ),
+                SqlArg::Text(change.source_title.clone()),
+            ]);
+        }
+        SqlRuntime::execute_batch_insert(
+            tx,
+            &format!("INSERT INTO domain_event_file_changes ({FILE_CHANGE_COLUMNS})"),
+            FILE_CHANGE_WIDTH,
+            rows,
+            "",
+        )
+        .await?;
+        SqlRuntime::execute_batch_insert(
+            tx,
+            "INSERT INTO domain_event_file_change_episodes (change_id, episode_id)",
+            2,
+            episode_rows,
+            "ON CONFLICT (change_id, episode_id) DO NOTHING",
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+/// The key of one file change: the event's sequence and the change's place
+/// in it. Unique, and stable for as long as the event is kept.
+fn file_change_id(sequence: i64, position: usize) -> String {
+    format!("{sequence}:{position}")
 }
 
 /// Moves one wanted item to a status. Binds: status, last search

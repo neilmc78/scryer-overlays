@@ -27,19 +27,32 @@ export function StorageUsageRing({
   percent,
   folderPercent = null,
   folderColor,
+  tonePercent,
   className,
 }: {
-  /** Disk fill percentage, or null when the filesystem could not be inspected. */
+  /** Fill percentage, or null when the filesystem could not be inspected. */
   percent: number | null;
   /** The part of `percent` that is this folder's own, when it is known. */
   folderPercent?: number | null;
   /** Colour of the folder's part; without it the arc is one colour. */
   folderColor?: string;
+  /**
+   * The percentage that picks the warning tone, when the fill is not the
+   * disk's fullness (a root's own share of its disk, say). Defaults to
+   * `percent`.
+   */
+  tonePercent?: number | null;
   className?: string;
 }) {
   const known = percent !== null && Number.isFinite(percent);
   const clamped = known ? Math.max(0, Math.min(100, percent)) : 0;
-  const tone = usageToneStyle(usageTone(clamped).tone);
+  const toneSource =
+    tonePercent !== undefined &&
+    tonePercent !== null &&
+    Number.isFinite(tonePercent)
+      ? tonePercent
+      : clamped;
+  const tone = usageToneStyle(usageTone(toneSource).tone);
   // An unknown root shows an empty track: an unreadable mount must never look
   // like a healthy, near-empty one.
   const fill = known ? tone.solid : "var(--scry-border2)";

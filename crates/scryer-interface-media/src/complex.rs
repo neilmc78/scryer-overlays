@@ -676,6 +676,36 @@ impl TitlePayload {
             .map(|summary| summary.episode_records_total))
     }
 
+    /// The movie's editions when its files hold two or more, files that name
+    /// no edition counting as one; empty otherwise and for series and anime.
+    async fn editions(&self, ctx: &Context<'_>) -> GqlResult<Vec<TitleEditionPayload>> {
+        let id = self.id.to_string();
+        let title = if let Some(loaders) = loaders_from_ctx(ctx) {
+            loaders.title_editions.load_one(id).await?
+        } else {
+            Box::pin(async move {
+                let app = app_from_ctx(ctx)?;
+                let actor = actor_from_ctx(ctx)?;
+                app.list_title_editions(&actor, std::slice::from_ref(&id))
+                    .await
+                    .map_err(to_gql_error)
+            })
+            .await?
+            .into_iter()
+            .next()
+        };
+        Ok(title
+            .map(|title| title.editions)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|edition| TitleEditionPayload {
+                key: edition.key,
+                name: edition.name,
+                media_file_ids: edition.media_file_ids.into_iter().map(ID::from).collect(),
+            })
+            .collect())
+    }
+
     /// Primary movie media resolution.
     async fn media_resolution(&self, ctx: &Context<'_>) -> GqlResult<Option<String>> {
         if let Some(loaders) = loaders_from_ctx(ctx) {

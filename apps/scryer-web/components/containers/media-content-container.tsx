@@ -141,6 +141,10 @@ import { useBulkDelete } from "@/lib/hooks/use-bulk-delete";
 import { useBulkRename } from "@/lib/hooks/use-bulk-rename";
 import { useDownloadClientRouting } from "@/lib/hooks/use-download-client-routing";
 import { useIndexerRouting } from "@/lib/hooks/use-indexer-routing";
+import {
+  readStoredEditionCards,
+  writeStoredEditionCards,
+} from "@/lib/utils/edition-cards";
 import { useCatalogViewPreferences } from "@/lib/hooks/use-catalog-view-preferences";
 import { useMediaSettings } from "@/lib/hooks/use-media-settings";
 import { useIsMobile } from "@/lib/hooks/use-mobile";
@@ -1081,6 +1085,15 @@ export const MediaContentContainer = React.memo(function MediaContentContainer({
   }, [effectiveViewMode, titleCatalogSort, view, visibleTitleTableColumns]);
   const titleCatalogPageSize =
     effectiveViewMode === "graph" ? 10_000 : TITLE_CATALOG_PAGE_SIZE;
+  const [splitEditions, setSplitEditionsState] = React.useState(
+    readStoredEditionCards,
+  );
+  const setSplitEditions = React.useCallback((enabled: boolean) => {
+    setSplitEditionsState(enabled);
+    writeStoredEditionCards(enabled);
+  }, []);
+  const loadEditions =
+    splitEditions && activeFacet === "MOVIE" && effectiveViewMode === "poster";
   const titleCatalogProjection = React.useMemo(
     () =>
       effectiveViewMode === "graph"
@@ -1093,11 +1106,13 @@ export const MediaContentContainer = React.memo(function MediaContentContainer({
               sort: effectiveTitleCatalogSort,
             }),
             includeSettings: effectiveViewMode !== "poster",
+            ...(loadEditions ? { editions: true } : {}),
           },
     [
       activeFacet,
       effectiveTitleCatalogSort,
       effectiveViewMode,
+      loadEditions,
       visibleTitleTableColumns,
     ],
   );
@@ -5799,6 +5814,8 @@ export const MediaContentContainer = React.memo(function MediaContentContainer({
           viewMode: effectiveViewMode,
           viewModePending,
           setViewMode,
+          splitEditions,
+          setSplitEditions,
           selectedTitleIds,
           toggleTitleSelection,
           toggleAllVisibleTitles,

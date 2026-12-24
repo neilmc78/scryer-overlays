@@ -222,6 +222,81 @@ export function storageRingPercents(root: {
   };
 }
 
+/**
+ * A storage tile's two readings, as percentages of the disk. `ringPercent`
+ * fills the ring and is the tile's big figure: the root folder's own share of
+ * the disk, so roots that share one disk read differently. `diskPercent` is
+ * how full the disk is; it sets the warning tone and tag and is shown as
+ * secondary text. Without a reported size for the folder the ring falls back
+ * to the disk's fullness, and `isOwnShare` is false. The share never passes
+ * the disk's fullness, since the catalog can record more bytes than the disk
+ * reports in use. Both are null when the disk cannot be inspected.
+ */
+export function storageTilePercents(root: {
+  usedBytes: number | null;
+  totalBytes: number | null;
+  rootBytes?: number | null;
+}): {
+  ringPercent: number | null;
+  diskPercent: number | null;
+  isOwnShare: boolean;
+} {
+  const { diskPercent, folderPercent } = storageRingPercents(root);
+  if (diskPercent === null) {
+    return { ringPercent: null, diskPercent: null, isOwnShare: false };
+  }
+  if (folderPercent === null) {
+    return { ringPercent: diskPercent, diskPercent, isOwnShare: false };
+  }
+  return { ringPercent: folderPercent, diskPercent, isOwnShare: true };
+}
+
+/**
+ * A storage tile's big figure: a whole percentage, with a share too small to
+ * round up shown as "<1%" rather than a misleading "0%".
+ */
+export function formatStoragePercent(percent: number | null): string {
+  if (percent === null || !Number.isFinite(percent)) {
+    return "—";
+  }
+  if (percent > 0 && percent < 0.5) {
+    return "<1%";
+  }
+  return `${Math.round(percent)}%`;
+}
+
+/**
+ * A library's own size: the sum of its roots' sizes when every root reported
+ * one, otherwise the library-wide size the server reported. Null when
+ * neither is known.
+ */
+export function storageLibraryBytes(
+  roots: readonly { libraryBytes?: number | null; rootBytes?: number | null }[],
+): number | null {
+  let total = 0;
+  let complete = roots.length > 0;
+  for (const root of roots) {
+    if (!isByteCount(root.rootBytes)) {
+      complete = false;
+      break;
+    }
+    total += root.rootBytes;
+  }
+  if (complete) {
+    return total;
+  }
+  for (const root of roots) {
+    if (isByteCount(root.libraryBytes)) {
+      return root.libraryBytes;
+    }
+  }
+  return null;
+}
+
+function isByteCount(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 export type StorageLibraryGroup<T extends StorageRootUsage = StorageRootUsage> =
   {
     libraryId: string;

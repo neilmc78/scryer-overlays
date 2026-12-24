@@ -457,7 +457,7 @@ async fn history_filters_by_event_type_episode_download_and_movie() {
         let listed = fixture.history(&sonarr("eventType=1,4")).await;
         assert_eq!(listed["records"], both["records"]);
         // Types Scryer does not record read as an empty page.
-        for unserved in ["eventType=2", "eventType=5&eventType=6"] {
+        for unserved in ["eventType=2", "eventType=7&eventType=8"] {
             let empty = fixture.history(&sonarr(unserved)).await;
             assert_eq!(empty["totalRecords"], 0);
             assert_eq!(empty["records"], serde_json::json!([]));
@@ -800,6 +800,199 @@ async fn a_grab_with_its_episode_on_it_and_in_a_link_is_read_once() {
         let after = fixture.history(&uri).await;
         assert_eq!(after["totalRecords"], 4);
         assert_eq!(after["records"], before["records"]);
+    })
+    .await
+    .expect("bounded");
+}
+
+/// One rename or deletion as the event append stores it, for the title named
+/// `title_name`, linked to its episodes by `(season, episode)`.
+#[allow(clippy::too_many_arguments)]
+async fn file_change(
+    context: &TestContext,
+    id: &str,
+    kind: &str,
+    title_name: &str,
+    occurred_at: &str,
+    path: &str,
+    source_path: Option<&str>,
+    reason: Option<&str>,
+    episodes: &[(&str, &str)],
+) {
+    let quote = |value: Option<&str>| value.map_or("NULL".to_owned(), |value| format!("'{value}'"));
+    exec(
+        context,
+        &format!(
+            "INSERT INTO domain_event_file_changes
+                 (id, event_sequence, change_kind, occurred_at, title_id, facet, path,
+                  source_path, delete_reason, source_title)
+             SELECT '{id}', 1, '{kind}', '{occurred_at}', t.id, t.facet, '{path}', {},
+                    {}, '{title_name}'
+               FROM titles t WHERE t.name = '{title_name}'",
+            quote(source_path),
+            quote(reason)
+        ),
+    )
+    .await;
+    for (season, episode) in episodes {
+        exec(
+            context,
+            &format!(
+                "INSERT INTO domain_event_file_change_episodes (change_id, episode_id)
+                 SELECT '{id}', e.id FROM episodes e
+                   JOIN titles t ON t.id = e.title_id
+                  WHERE t.name = '{title_name}' AND e.season_number = '{season}'
+                    AND e.episode_number = '{episode}'"
+            ),
+        )
+        .await;
+    }
+}
+
+/// `(eventType, data)` of each record, in order.
+fn kinds_and_data(page: &Value) -> Vec<(String, Value)> {
+    page["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            (
+                record["eventType"].as_str().unwrap().to_owned(),
+                record["data"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// Renames and deletions are served under each flavor's own event numbers
+/// and names, merged newest first with the download records, filtered by
+/// episode and movie, never found by a download id, and not something to
+/// mark failed.
+#[tokio::test]
+async fn file_renames_and_deletions_carry_each_flavors_numbers() {
+    tokio::time::timeout(BOUND, async {
+        let fixture = fixture().await;
+        file_change(
+            &fixture.context,
+            "c-rename",
+            "renamed",
+            "Paper Lantern",
+            "2024-01-06T10:00:00Z",
+            "/fixture/series/Paper Lantern/Season 01/Paper Lantern - S01E01.mkv",
+            Some("/fixture/series/Paper Lantern/Season 01/Paper Lantern S01E01.mkv"),
+            None,
+            &[("1", "1")],
+        )
+        .await;
+        file_change(
+            &fixture.context,
+            "c-delete",
+            "deleted",
+            "Paper Lantern",
+            "2024-01-07T10:00:00Z",
+            "/fixture/series/Paper Lantern/Season 01/Paper Lantern S01E02.mkv",
+            None,
+            Some("Upgrade"),
+            &[("1", "2")],
+        )
+        .await;
+        file_change(
+            &fixture.context,
+            "c-movie",
+            "renamed",
+            "Quiet Harbour",
+            "2024-01-08T10:00:00Z",
+            "/fixture/movies/Quiet Harbour (2024)/Quiet Harbour (2024).mkv",
+            Some("/fixture/movies/Quiet Harbour (2024).mkv"),
+            None,
+            &[],
+        )
+        .await;
+        let [e1, e2, _] = fixture.episodes;
+
+        // Sonarr: 5 deleted, 6 renamed, newest first ahead of the grabs.
+        let sonarr = fixture.history("/compat/sonarr/api/v3/history").await;
+        assert_eq!(sonarr["totalRecords"], 8);
+        let records = sonarr["records"].as_array().unwrap();
+        assert_eq!(records[0]["eventType"], "episodeFileDeleted");
+        assert_eq!(records[0]["episodeId"], e2);
+        assert_eq!(records[0]["sourceTitle"], "Paper Lantern");
+        assert_eq!(records[0]["date"], "2024-01-07T10:00:00Z");
+        assert!(records[0]["downloadId"].is_null());
+        assert_eq!(
+            records[0]["data"],
+            json!({
+                "path": "/fixture/series/Paper Lantern/Season 01/Paper Lantern S01E02.mkv",
+                "reason": "Upgrade",
+            })
+        );
+        assert_eq!(records[1]["eventType"], "episodeFileRenamed");
+        assert_eq!(records[1]["episodeId"], e1);
+        assert_eq!(
+            records[1]["data"],
+            json!({
+                "path": "/fixture/series/Paper Lantern/Season 01/Paper Lantern - S01E01.mkv",
+                "sourcePath": "/fixture/series/Paper Lantern/Season 01/Paper Lantern S01E01.mkv",
+            })
+        );
+        let renamed_id = id(&records[1]);
+        let renames = fixture
+            .history("/compat/sonarr/api/v3/history?eventType=6")
+            .await;
+        assert_eq!(
+            kinds_and_data(&renames)
+                .into_iter()
+                .map(|(kind, _)| kind)
+                .collect::<Vec<_>>(),
+            vec!["episodeFileRenamed".to_owned()]
+        );
+        let deletions = fixture
+            .history("/compat/sonarr/api/v3/history?eventType=5")
+            .await;
+        assert_eq!(deletions["totalRecords"], 1);
+        // One episode's history holds its own rename, never another's.
+        let by_episode = fixture
+            .history(&format!(
+                "/compat/sonarr/api/v3/history?episodeId={e1}&eventType=5,6"
+            ))
+            .await;
+        assert_eq!(by_episode["totalRecords"], 1);
+        assert_eq!(by_episode["records"][0]["eventType"], "episodeFileRenamed");
+        // A download id finds only download records.
+        let by_download = fixture
+            .history("/compat/sonarr/api/v3/history?downloadId=sab-ep1&eventType=5,6")
+            .await;
+        assert_eq!(by_download["totalRecords"], 0);
+
+        // Radarr: 6 deleted, 8 renamed; its own 5 is nothing.
+        let radarr = fixture.history("/compat/radarr/api/v3/history").await;
+        let records = radarr["records"].as_array().unwrap();
+        assert_eq!(records[0]["eventType"], "movieFileRenamed");
+        assert_eq!(records[0]["movieId"], fixture.movie_arr_id);
+        assert_eq!(radarr["totalRecords"], 3);
+        let radarr_renames = fixture
+            .history(&format!(
+                "/compat/radarr/api/v3/history?eventType=8&movieIds={}",
+                fixture.movie_arr_id
+            ))
+            .await;
+        assert_eq!(radarr_renames["totalRecords"], 1);
+        for unserved in ["eventType=5", "eventType=6"] {
+            let empty = fixture
+                .history(&format!("/compat/radarr/api/v3/history?{unserved}"))
+                .await;
+            assert_eq!(empty["totalRecords"], 0, "{unserved}");
+        }
+
+        // A rename has no download to mark failed.
+        let (status, _) = crate::arr_compat::repair::tests::post(
+            &fixture.router,
+            &fixture.key,
+            &format!("/compat/sonarr/api/v3/history/failed/{renamed_id}"),
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     })
     .await
     .expect("bounded");

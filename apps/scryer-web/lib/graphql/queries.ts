@@ -1696,6 +1696,8 @@ export type TitleCatalogTitleProjection = {
   popularity?: boolean;
   /** The title's provider ids, which the library graph joins on. */
   externalIds?: boolean;
+  /** A movie's editions, for one card each. */
+  editions?: boolean;
 };
 
 export type TitleCatalogQueryBuildOptions = {
@@ -1790,6 +1792,14 @@ function titleCatalogListFields(projection: TitleCatalogTitleProjection = {}) {
     externalIds {
       source
       value
+    }`);
+  }
+  if (projection.editions) {
+    fields.push(`
+    editions {
+      key
+      name
+      mediaFileIds
     }`);
   }
   if (projection.movieMedia) {

@@ -167,6 +167,20 @@ pub struct UserPayload {
 }
 
 #[derive(SimpleObject, Clone)]
+/// One edition of a movie that has several, such as its theatrical and final
+/// cuts.
+pub struct TitleEditionPayload {
+    /// Identifies the edition within its title; empty for the files that name
+    /// no edition. Pass it as the `edition` parameter of the title's
+    /// `posterUrl` for a poster drawn from this edition's files.
+    pub key: String,
+    /// Edition name as its files give it, or null for the files that name none.
+    pub name: Option<String>,
+    /// Media files of this edition.
+    pub media_file_ids: Vec<ID>,
+}
+
+#[derive(SimpleObject, Clone)]
 #[graphql(complex)]
 /// Catalog metadata, monitoring settings, and media identity for a title.
 pub struct TitlePayload {
