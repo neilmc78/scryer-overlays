@@ -116,6 +116,8 @@ type MediaFilesOnDiskPanelProps<TFile extends MediaFileOnDisk> = {
   onRefreshSubtitles?: () => Promise<void> | void;
   onDeleteFile?: (fileId: string) => void;
   deletingFileIds?: ReadonlySet<string>;
+  /** Files marked in the list, such as those of the edition just opened. */
+  highlightedFileIds?: readonly string[];
   onMakePrimaryFile?: (fileId: string) => Promise<void> | void;
   primaryFileUpdatingId?: string | null;
   /** Opens the episode picker that moves a file to other episodes. */
@@ -155,6 +157,7 @@ export function MediaFilesOnDiskPanel<TFile extends MediaFileOnDisk>({
   onRefreshSubtitles,
   onDeleteFile,
   deletingFileIds,
+  highlightedFileIds,
   onMakePrimaryFile,
   primaryFileUpdatingId,
   onAssignFileToEpisode,
@@ -272,6 +275,7 @@ export function MediaFilesOnDiskPanel<TFile extends MediaFileOnDisk>({
     const role = file.role?.toLowerCase() ?? "";
     const isAdditionalFile = role === "additional";
     const isPrimaryFile = role === "primary";
+    const isHighlighted = highlightedFileIds?.includes(file.id) ?? false;
     const isPromotingFile = primaryFileUpdatingId === file.id;
     const isDeletingFile = deletingFileIds?.has(file.id) ?? false;
     const canMoveQualityProfile =
@@ -341,6 +345,7 @@ export function MediaFilesOnDiskPanel<TFile extends MediaFileOnDisk>({
         id={selectorId(fileRowIdPrefix, file.id)}
         data-ui="media-file-row"
         data-media-file-id={file.id}
+        aria-current={isHighlighted ? "true" : undefined}
         data-quality-profile-key={file.qualityProfile?.key ?? ""}
         className={cn(
           "text-sm",
@@ -349,6 +354,8 @@ export function MediaFilesOnDiskPanel<TFile extends MediaFileOnDisk>({
               ? "bg-transparent"
               : "border-t border-[var(--scry-line3)] pt-4"
             : "rounded-lg bg-card/55 px-4 py-4",
+          isHighlighted &&
+            "rounded-lg outline-2 outline-offset-4 outline-[var(--scry-accent-ring)]",
         )}
       >
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">

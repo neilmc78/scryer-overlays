@@ -6624,6 +6624,8 @@ const nl: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Audio-codec",
   "title.table.size": "Grootte",
+  "title.editionCards": "Elke editie als eigen kaart tonen",
+  "title.editionNone": "Geen editie",
   "title.viewModeToggle": "Weergavemodus",
   "title.viewModeCompact": "Compact",
   "title.viewModePosterTable": "Lijst",

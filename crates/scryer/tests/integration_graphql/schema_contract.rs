@@ -2091,9 +2091,10 @@ async fn graphql_introspection_schema_census_matches_contract_baseline() {
     // MediaFileDisposalValue: 1335.
     // An interactive search's results per added quality profile add
     // InteractiveReleaseSearchProfileResultsPayload: 1336.
+    // A movie's editions add TitleEditionPayload: 1337.
     assert_eq!(
         public_types.len(),
-        1336,
+        1337,
         "public types: {public_type_names:?}"
     );
     // Bad-media reports add MediaIssuePayload and
@@ -2257,7 +2258,9 @@ async fn graphql_introspection_schema_census_matches_contract_baseline() {
     // RecycleBinFreeSpaceClearingPayload: 701->702.
     // InteractiveReleaseSearchProfileResultsPayload: 702->703.
     assert!(public_type_names.contains(&"InteractiveReleaseSearchProfileResultsPayload"));
-    assert_eq!(kind_count("OBJECT"), 703);
+    // TitleEditionPayload, a movie's editions: 703->704.
+    assert!(public_type_names.contains(&"TitleEditionPayload"));
+    assert_eq!(kind_count("OBJECT"), 704);
     // Library roots are no longer sent by path: UpdateLibraryPathsInput and
     // RootFolderInput are gone (-2). EpisodeSubtitleSearchInput arrived
     // without a census update (+1).

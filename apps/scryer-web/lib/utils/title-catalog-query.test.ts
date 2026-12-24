@@ -7,6 +7,7 @@ import {
   EMPTY_TITLE_QUICK_FILTERS,
   buildTitleCatalogQueryVariables,
   titleCatalogProjectionForTable,
+  titleCatalogProjectionSignature,
   titleCatalogQueryKey,
   titleCatalogAdvancedFiltersActive,
   titleCatalogFilterInput,
@@ -768,4 +769,19 @@ test("filters that count days carry the viewer's offset from UTC", () => {
   const tags = wire({ genreTagKeys: ["canonical:genre:drama"] });
   assert.equal(titleCatalogFilterWithViewerDays(tags, -420), tags);
   assert.equal(titleCatalogFilterWithViewerDays(null, -420), null);
+});
+
+test("asking for editions is another query, so turning them on reloads", () => {
+  const poster = {
+    ...titleCatalogProjectionForTable({
+      facet: "movie",
+      visibleColumns: {},
+      sort: { key: "name", direction: "asc" },
+    }),
+    includeSettings: false,
+  };
+  assert.notEqual(
+    titleCatalogProjectionSignature({ ...poster, editions: true }),
+    titleCatalogProjectionSignature(poster),
+  );
 });

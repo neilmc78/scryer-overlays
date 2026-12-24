@@ -6661,6 +6661,8 @@ const ko: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "오디오 코덱",
   "title.table.size": "크기",
+  "title.editionCards": "에디션마다 별도 카드로 표시",
+  "title.editionNone": "에디션 없음",
   "title.viewModeToggle": "보기 모드",
   "title.viewModeCompact": "컴팩트",
   "title.viewModePosterTable": "목록",

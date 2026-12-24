@@ -6951,6 +6951,8 @@ const fi: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Äänikoodekki",
   "title.table.size": "Koko",
+  "title.editionCards": "Näytä jokainen versio omana korttinaan",
+  "title.editionNone": "Ei versiota",
   "title.viewModeToggle": "Näkymätila",
   "title.viewModeCompact": "Tiivis",
   "title.viewModePosterTable": "Lista",

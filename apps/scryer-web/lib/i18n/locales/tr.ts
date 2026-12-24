@@ -6853,6 +6853,8 @@ const tr: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Ses kodeki",
   "title.table.size": "Boyut",
+  "title.editionCards": "Her baskıyı ayrı kartta göster",
+  "title.editionNone": "Baskı yok",
   "title.viewModeToggle": "Görünüm modu",
   "title.viewModeCompact": "Sıkışık",
   "title.viewModePosterTable": "Liste",

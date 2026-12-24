@@ -6843,6 +6843,8 @@ const it: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Codec audio",
   "title.table.size": "Dimensione",
+  "title.editionCards": "Mostra ogni edizione in una scheda separata",
+  "title.editionNone": "Nessuna edizione",
   "title.viewModeToggle": "Modalità di visualizzazione",
   "title.viewModeCompact": "Compatta",
   "title.viewModePosterTable": "Lista",

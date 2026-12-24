@@ -6,6 +6,7 @@ mod collection_order;
 mod collections;
 mod dated;
 mod disk_estimate;
+mod editions;
 mod episode_masters;
 mod fields;
 mod item_artwork;
@@ -36,6 +37,7 @@ pub use disk_estimate::{
     EPISODE_OVERLAY_BYTES_PER_EPISODE, OverlayDiskEstimate, OverlayDiskEstimateParts,
     OverlayDiskUsage, POSTER_OVERLAY_BYTES_PER_TITLE,
 };
+pub use editions::{MovieVersionFile, TitleEdition, TitleEditions};
 pub use episode_masters::{
     EPISODE_MASTER_MAX_HEIGHT, EPISODE_MASTER_MAX_WIDTH, EPISODE_MASTER_SMALL_WIDTH,
     EpisodeMasterCandidate, EpisodeMasterCleanup, EpisodeMasterContext, EpisodeMasterCountParts,

@@ -6964,6 +6964,8 @@ const sv: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Ljudkodek",
   "title.table.size": "Storlek",
+  "title.editionCards": "Visa varje utgåva som ett eget kort",
+  "title.editionNone": "Ingen utgåva",
   "title.viewModeToggle": "Visningsläge",
   "title.viewModeCompact": "Kompakt",
   "title.viewModePosterTable": "Lista",

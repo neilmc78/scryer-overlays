@@ -7121,6 +7121,8 @@ const el: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Codec ήχου",
   "title.table.size": "Μέγεθος",
+  "title.editionCards": "Εμφάνιση κάθε έκδοσης ως ξεχωριστής κάρτας",
+  "title.editionNone": "Χωρίς έκδοση",
   "title.viewModeToggle": "Λειτουργία προβολής",
   "title.viewModeCompact": "Συμπαγής",
   "title.viewModePosterTable": "Λίστα",

@@ -7113,6 +7113,8 @@ const ro: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Codec audio",
   "title.table.size": "Dimensiune",
+  "title.editionCards": "Afișează fiecare ediție pe propriul card",
+  "title.editionNone": "Fără ediție",
   "title.viewModeToggle": "Mod de vizualizare",
   "title.viewModeCompact": "Compact",
   "title.viewModePosterTable": "Listă",

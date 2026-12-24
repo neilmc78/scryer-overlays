@@ -1731,6 +1731,8 @@ const ru: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Аудиокодек",
   "title.table.size": "Размер",
+  "title.editionCards": "Показывать каждое издание отдельной карточкой",
+  "title.editionNone": "Без издания",
   "title.viewModeToggle": "Режим отображения",
   "title.viewModeCompact": "Компактный",
   "title.viewModePosterTable": "Список",

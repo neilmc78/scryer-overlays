@@ -2999,6 +2999,7 @@ struct MediaImageRouteState {
 
 async fn media_image_route_handler(
     State(state): State<MediaImageRouteState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
     headers: HeaderMap,
     path: AxumPath<(String, String)>,
 ) -> Response {
@@ -3008,9 +3009,12 @@ async fn media_image_route_handler(
     // from its ETag without reading the image.
     match state
         .app
-        .poster_overlay_image_for_media_token(token, variant, |etag| {
-            title_image_not_modified(etag, None, &headers)
-        })
+        .poster_overlay_image_for_media_token(
+            token,
+            variant,
+            query.get("edition").map(String::as_str),
+            |etag| title_image_not_modified(etag, None, &headers),
+        )
         .await
     {
         Ok(PosterOverlayImageRead::Answered(response)) => return response,

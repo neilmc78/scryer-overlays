@@ -287,6 +287,8 @@ export type TitleRecord = {
   episodeRecordsTotal?: number | null;
   contentStatus?: string | null;
   posterUrl?: string | null;
+  /** A movie's editions when it has several; selected only by the poster grid. */
+  editions?: import("@/lib/utils/edition-cards").TitleEdition[] | null;
   posterSourceUrl?: string | null;
   backgroundUrl?: string | null;
   backgroundSourceUrl?: string | null;
