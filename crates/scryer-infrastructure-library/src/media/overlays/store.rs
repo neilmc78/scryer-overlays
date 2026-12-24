@@ -887,6 +887,38 @@ impl PosterOverlayRepository for PosterOverlayStore {
             .next())
     }
 
+    async fn list_movie_version_files(
+        &self,
+        title_ids: &[String],
+    ) -> AppResult<Vec<scryer_application::overlays::MovieVersionFile>> {
+        // CROSS JOIN keeps SQLite reading the asked-for titles' files first:
+        // it would otherwise walk every movie by its facet.
+        self.fetch_by_ids(
+            "SELECT mf.title_id, mf.id, mf.edition, mf.file_path
+               FROM media_files mf
+              CROSS JOIN titles t
+              WHERE mf.title_id IN ({ids})
+                AND t.id = mf.title_id
+                AND t.facet = 'movie'
+                AND EXISTS (SELECT 1 FROM media_files other
+                             WHERE other.title_id = mf.title_id AND other.id <> mf.id)
+              ORDER BY mf.title_id, mf.id",
+            &[],
+            title_ids,
+        )
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(scryer_application::overlays::MovieVersionFile {
+                title_id: row.text("title_id")?,
+                media_file_id: row.text("id")?,
+                edition: row.opt_text("edition")?,
+                file_path: row.opt_text("file_path")?,
+            })
+        })
+        .collect()
+    }
+
     async fn load_badge_inputs_many(
         &self,
         title_ids: &[String],

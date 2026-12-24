@@ -16,6 +16,7 @@ import {
   EyeOff,
   FolderInput,
   FolderPen,
+  Layers,
   LayoutGrid,
   LayoutList,
   Maximize2,
@@ -206,6 +207,7 @@ import { persistOverviewWindowScroll } from "@/lib/hooks/use-overview-window-scr
 import { releaseSupportsAdditionalFileQueue } from "@/lib/utils/release-queue-scope";
 import type { LocalPathStyle } from "@/lib/utils/local-path-style";
 import type { ContentViewMode } from "./media-content/content-view-mode";
+import type { TitleEdition } from "@/lib/utils/edition-cards";
 import { catalogViewModeOptions } from "@/lib/utils/catalog-view-preferences";
 import {
   INITIAL_GRAPH_PAGING_STATE,
@@ -1107,6 +1109,7 @@ function TitleContextReleaseSearchPanel({
 
 function TitleContextPanel({
   id,
+  highlightedFileIds,
   title,
   discoveryGroups,
   libraries,
@@ -1157,6 +1160,8 @@ function TitleContextPanel({
   className,
 }: {
   id?: string;
+  /** Files of the edition whose card opened the title. */
+  highlightedFileIds?: readonly string[];
   title: TitleRecord | null;
   discoveryGroups: CatalogDiscoveryGroup[];
   libraries: LibraryRecord[];
@@ -1853,6 +1858,7 @@ function TitleContextPanel({
             }
           >
             <MediaFilesOnDiskPanel
+              highlightedFileIds={highlightedFileIds}
               emptyMessage={t("title.noFilesTracked")}
               emptyHint={t("title.noFilesTrackedHint")}
               mediaFiles={titleMediaFiles}
@@ -2334,6 +2340,9 @@ export function MediaContentView({
     /** Whether the view mode is still loading. */
     viewModePending: boolean;
     setViewMode: (value: ContentViewMode) => void;
+    /** Whether movies with several editions show one poster card each. */
+    splitEditions: boolean;
+    setSplitEditions: (value: boolean) => void;
     selectedTitleIds: ReadonlySet<string>;
     toggleTitleSelection: (titleId: string) => void;
     toggleAllVisibleTitles: (checked: boolean) => void;
@@ -2546,6 +2555,8 @@ export function MediaContentView({
     viewMode,
     viewModePending,
     setViewMode,
+    splitEditions,
+    setSplitEditions,
     selectedTitleIds,
     toggleTitleSelection,
     toggleAllVisibleTitles,
@@ -3105,6 +3116,21 @@ export function MediaContentView({
     ? activeOverviewTitleId
     : null;
   const onSelectTitleForContextPanel = handleSelectOverviewTitle;
+  // The edition whose card opened the title, marked in its file list. It
+  // counts only while that title is the open one.
+  const [openedEdition, setOpenedEdition] = React.useState<{
+    titleId: string;
+    edition: TitleEdition;
+  } | null>(null);
+  const handleOpenEdition = React.useCallback(
+    (title: TitleRecord, edition: TitleEdition | null) =>
+      setOpenedEdition(edition ? { titleId: title.id, edition } : null),
+    [],
+  );
+  const selectedEdition =
+    splitEditions && openedEdition?.titleId === activeOverviewTitleId
+      ? (openedEdition?.edition ?? null)
+      : null;
   const handleOpenOverviewFromContext = React.useCallback(
     (targetView: ViewId, overviewTarget: OverviewTitleTarget) => {
       if (effectiveViewMode === "poster") {
@@ -3696,6 +3722,24 @@ export function MediaContentView({
           <span className="max-sm:sr-only">{t("libraryGraph.resetView")}</span>
         </Button>
       ) : null}
+      {view === "movies" && effectiveViewMode === "poster" ? (
+        <Button
+          type="button"
+          variant="outline"
+          aria-pressed={splitEditions}
+          aria-label={t("title.editionCards")}
+          title={t("title.editionCards")}
+          onClick={() => setSplitEditions(!splitEditions)}
+          className={cn(
+            "h-[2.8125rem] w-[2.8125rem] shrink-0 rounded-[11px] border px-0 shadow-none",
+            splitEditions
+              ? "!border-[rgba(var(--scry-accent-rgb),0.55)] bg-primary text-primary-foreground hover:bg-primary/90"
+              : "border-[var(--scry-border2)] bg-[var(--scry-inset)] text-[var(--scry-accent-text)] hover:bg-[var(--scry-hover)]",
+          )}
+        >
+          <Layers className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
+        </Button>
+      ) : null}
       <ToggleGroup
         type="single"
         variant="outline"
@@ -4282,6 +4326,9 @@ export function MediaContentView({
                   titleCollectionView = (
                     <PosterGrid
                       key={`${view}-poster-grid`}
+                      splitEditions={splitEditions && isMovieView}
+                      selectedEditionKey={selectedEdition?.key ?? null}
+                      onOpenEdition={handleOpenEdition}
                       titles={monitoredTitles}
                       catalogInitialLoadComplete={titleListInitialLoadComplete}
                       catalogHasMoreTitles={catalogHasMoreTitles}
@@ -4636,6 +4683,7 @@ export function MediaContentView({
                 ) : (
                   <TitleContextPanel
                     id={selectedTitleContextPanelId}
+                    highlightedFileIds={selectedEdition?.mediaFileIds}
                     title={activeOverviewTitle}
                     discoveryGroups={deferredCatalogDiscoveryGroups}
                     libraries={libraries}

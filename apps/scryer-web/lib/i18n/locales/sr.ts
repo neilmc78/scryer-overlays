@@ -6981,6 +6981,8 @@ const sr: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Аудио кодек",
   "title.table.size": "Величина",
+  "title.editionCards": "Прикажи сваку верзију као засебну картицу",
+  "title.editionNone": "Без верзије",
   "title.viewModeToggle": "Начин приказа",
   "title.viewModeCompact": "Сажето",
   "title.viewModePosterTable": "Листа",

@@ -6797,6 +6797,8 @@ const ja: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "音声コーデック",
   "title.table.size": "サイズ",
+  "title.editionCards": "エディションごとにカードを表示",
+  "title.editionNone": "エディションなし",
   "title.viewModeToggle": "表示モード",
   "title.viewModeCompact": "コンパクト",
   "title.viewModePosterTable": "リスト",

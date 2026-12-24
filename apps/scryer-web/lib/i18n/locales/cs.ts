@@ -3841,6 +3841,8 @@ const cs: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Audio kodek",
   "title.table.size": "Velikost",
+  "title.editionCards": "Zobrazit každou edici jako samostatnou kartu",
+  "title.editionNone": "Bez edice",
   "title.viewModeToggle": "Režim zobrazení",
   "title.viewModeCompact": "Kompaktní",
   "title.viewModePosterTable": "Seznam",

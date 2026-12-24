@@ -1,0 +1,17 @@
+# Overlay branches each Scryer build merges on top of upstream, in this order.
+# One overlays branch per line; '#' starts a comment. Remove a line to leave a
+# feature out of a build, or once upstream ships its change.
+# Builds merge (octopus), never rebase or force-push. Overlay DB migrations use
+# the 9001+ block from feature/local-migrations: list it before any branch with
+# migrations, and plan a database handoff before dropping a branch that has them.
+fork/automation
+feature/local-migrations
+feature/omdb-metadata-plugin
+feature/season-story-folders
+feature/download-row-actions
+feature/library-storage-usage
+feature/arr-compat-history
+feature/edition-cards
+tweaks/daffodil
+# Retired: feature/plex-sync-collection-overlays (upstream 0.24.0 ships poster
+# overlays; its 9001-9007 tables were renamed legacy_* on the live database).

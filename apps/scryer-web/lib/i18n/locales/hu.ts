@@ -6993,6 +6993,8 @@ const hu: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Hangkodek",
   "title.table.size": "Méret",
+  "title.editionCards": "Minden változat külön kártyán",
+  "title.editionNone": "Nincs változat",
   "title.viewModeToggle": "Nézet",
   "title.viewModeCompact": "Tömör",
   "title.viewModePosterTable": "Lista",

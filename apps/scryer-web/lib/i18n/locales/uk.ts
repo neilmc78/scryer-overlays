@@ -6990,6 +6990,8 @@ const uk: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Аудіокодек",
   "title.table.size": "Розмір",
+  "title.editionCards": "Показувати кожне видання окремою карткою",
+  "title.editionNone": "Без видання",
   "title.viewModeToggle": "Режим перегляду",
   "title.viewModeCompact": "Компактний",
   "title.viewModePosterTable": "Список",

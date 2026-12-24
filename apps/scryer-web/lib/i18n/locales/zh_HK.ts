@@ -3336,6 +3336,8 @@ const zh_HK: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "音訊編碼",
   "title.table.size": "大小",
+  "title.editionCards": "每個版本以獨立卡片顯示",
+  "title.editionNone": "無版本",
   "title.viewModeToggle": "視圖模式",
   "title.viewModeCompact": "緊湊",
   "title.viewModePosterTable": "列表",

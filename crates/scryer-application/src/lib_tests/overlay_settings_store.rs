@@ -420,6 +420,13 @@ impl PosterOverlayRepository for SettingsOnlyOverlayStore {
         unimplemented!("only settings are stored")
     }
 
+    async fn list_movie_version_files(
+        &self,
+        title_ids: &[String],
+    ) -> AppResult<Vec<crate::overlays::MovieVersionFile>> {
+        unimplemented!("only settings are stored")
+    }
+
     async fn list_enabled_title_ids(
         &self,
         after_title_id: Option<&str>,

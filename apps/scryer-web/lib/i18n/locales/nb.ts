@@ -6956,6 +6956,8 @@ const nb: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Lydkodek",
   "title.table.size": "Størrelse",
+  "title.editionCards": "Vis hver utgave som sitt eget kort",
+  "title.editionNone": "Ingen utgave",
   "title.viewModeToggle": "Visningsmodus",
   "title.viewModeCompact": "Kompakt",
   "title.viewModePosterTable": "Liste",

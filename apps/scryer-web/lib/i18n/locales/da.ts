@@ -6947,6 +6947,8 @@ const da: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Lydcodec",
   "title.table.size": "Størrelse",
+  "title.editionCards": "Vis hver udgave som sit eget kort",
+  "title.editionNone": "Ingen udgave",
   "title.viewModeToggle": "Visningstilstand",
   "title.viewModeCompact": "Kompakt",
   "title.viewModePosterTable": "Liste",

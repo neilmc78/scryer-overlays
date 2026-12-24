@@ -263,6 +263,8 @@ export type TitleCatalogProjection = {
   popularity: boolean;
   /** The title's provider ids, which the library graph joins on. */
   externalIds?: boolean;
+  /** A movie's editions, for one card each. */
+  editions?: boolean;
 };
 
 export type TitleCatalogQueryOptions = {
@@ -762,6 +764,7 @@ export function titleCatalogProjectionSignature(
     normalized.movieMedia && "movieMedia",
     normalized.popularity && "popularity",
     normalized.externalIds && "externalIds",
+    normalized.editions && "editions",
   ]
     .filter(Boolean)
     .join(":");

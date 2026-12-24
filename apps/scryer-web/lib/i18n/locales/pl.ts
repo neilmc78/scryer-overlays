@@ -7040,6 +7040,8 @@ const pl: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Kodek dźwięku",
   "title.table.size": "Rozmiar",
+  "title.editionCards": "Pokaż każdą edycję na osobnej karcie",
+  "title.editionNone": "Bez edycji",
   "title.viewModeToggle": "Tryb widoku",
   "title.viewModeCompact": "Kompaktowy",
   "title.viewModePosterTable": "Lista",

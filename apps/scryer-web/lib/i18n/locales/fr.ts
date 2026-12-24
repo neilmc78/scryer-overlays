@@ -6892,6 +6892,8 @@ const fr: LocaleDictionary = {
   "title.table.hdr": "HDR",
   "title.table.audioCodec": "Codec audio",
   "title.table.size": "Taille",
+  "title.editionCards": "Afficher chaque édition sur sa propre carte",
+  "title.editionNone": "Aucune édition",
   "title.viewModeToggle": "Mode d'affichage",
   "title.viewModeCompact": "Compacte",
   "title.viewModePosterTable": "Liste",
