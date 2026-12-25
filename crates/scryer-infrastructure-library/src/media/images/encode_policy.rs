@@ -28,6 +28,12 @@ pub(crate) const OVERLAY_MASTER_AVIF_QUALITY: u8 = POSTER_AVIF_QUALITY;
 pub(crate) const PUSHED_WEBP_QUALITY: f32 = 90.0;
 /// Chroma conversion of a pushed or per-request WebP.
 pub(crate) const PUSHED_WEBP_CHROMA: WebpChroma = WebpChroma::Standard;
+/// Lossy WebP for one size of a poster drawn while a request waits and shown
+/// beside title posters at [`POSTER_AVIF_QUALITY`].
+pub(crate) const REQUEST_POSTER_WEBP_QUALITY: f32 = 90.0;
+/// Chroma conversion of a poster drawn for a request: its overlay is
+/// coloured text a few pixels high.
+pub(crate) const REQUEST_POSTER_WEBP_CHROMA: WebpChroma = WebpChroma::Sharp;
 /// Lossless PNG for a poster copy pushed to a media server that refuses
 /// WebP: it is sent and kept, so it takes the smallest encode.
 pub(crate) const PUSHED_PNG_COMPRESSION: PngCompression = PngCompression::High;
@@ -73,6 +79,8 @@ mod tests {
         );
         assert_eq!(PUSHED_WEBP_QUALITY, 90.0);
         assert_eq!(PUSHED_WEBP_CHROMA, WebpChroma::Standard);
+        assert_eq!(REQUEST_POSTER_WEBP_QUALITY, 90.0);
+        assert_eq!(REQUEST_POSTER_WEBP_CHROMA, WebpChroma::Sharp);
         assert_eq!(PUSHED_PNG_COMPRESSION, PngCompression::High);
         assert_eq!(TEMPLATE_PREVIEW_WEBP_QUALITY, 70.0);
         assert_eq!(TEMPLATE_PREVIEW_WEBP_CHROMA, WebpChroma::Standard);

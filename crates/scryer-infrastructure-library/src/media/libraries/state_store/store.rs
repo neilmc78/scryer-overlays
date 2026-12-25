@@ -2304,6 +2304,35 @@ impl HousekeepingRepository for HousekeepingStore {
             Vec::new(),
         )
         .await?;
+        // A file change goes with its domain event, its episode links with
+        // it, and its history id last, so an id never outlives what it names.
+        execute_housekeeping_delete_batched(
+            &self.datastore,
+            "delete_orphaned_domain_event_file_changes",
+            "domain_event_file_changes",
+            "id",
+            crate::media::arr_compat_store::ORPHANED_FILE_CHANGE_PREDICATE,
+            Vec::new(),
+        )
+        .await?;
+        execute_housekeeping_delete_batched(
+            &self.datastore,
+            "delete_orphaned_domain_event_file_change_episodes",
+            "domain_event_file_change_episodes",
+            "change_id",
+            crate::media::arr_compat_store::ORPHANED_FILE_CHANGE_EPISODE_PREDICATE,
+            Vec::new(),
+        )
+        .await?;
+        execute_housekeeping_delete_batched(
+            &self.datastore,
+            "delete_orphaned_arr_compat_file_change_history_ids",
+            "arr_compat_ids",
+            "id",
+            crate::media::arr_compat_store::ORPHANED_FILE_CHANGE_HISTORY_ID_PREDICATE,
+            Vec::new(),
+        )
+        .await?;
         Ok(deleted)
     }
 

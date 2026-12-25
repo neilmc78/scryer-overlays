@@ -129,6 +129,8 @@ pub struct AppPosterOverlayServices {
     pub(super) any_countdown_copies: Arc<CountdownCopies>,
     /// Orders overlay file work against housekeeping purges.
     pub(crate) purge_gate: PurgeGate,
+    /// Posters drawn for one edition of a movie.
+    pub(super) edition_posters: Arc<super::editions::EditionPosterCache>,
     /// Episode master files; absent where none are kept.
     pub(crate) episode_masters: Option<Arc<dyn super::episode_masters::EpisodeMasterFiles>>,
 }
@@ -196,6 +198,7 @@ impl AppPosterOverlayServices {
             any_episodes_enabled: Arc::new(AtomicBool::new(true)),
             any_countdown_copies: Arc::new(CountdownCopies::default()),
             purge_gate: PurgeGate::default(),
+            edition_posters: Arc::default(),
             episode_masters: None,
         }
     }
@@ -1759,6 +1762,10 @@ pub(super) struct PageInputs {
 }
 
 impl PageInputs {
+    pub(super) fn input(&self, title_id: &str) -> Option<&PosterOverlayInputs> {
+        self.inputs.get(title_id)
+    }
+
     /// The template a title is drawn with: its library's, or the default
     /// poster template, as `shipped` until it is stored. A title whose
     /// library has overlays off is pushed with `countdown` alone.
@@ -2748,11 +2755,16 @@ impl AppUseCase {
     /// episode switch on, it is served in place of the proxied original. As
     /// on the title route, a matching revalidation is answered from the ETag
     /// without reading the image.
+    ///
+    /// `edition` asks for the poster of one edition of a movie, by its
+    /// [`super::TitleEdition::key`]. A title without that edition serves its
+    /// own poster.
     pub async fn poster_overlay_image_for_media_token<A: Send>(
         &self,
         token: &str,
         variant: &str,
-        answer_current: impl FnOnce(&str) -> Option<A> + Send,
+        edition: Option<&str>,
+        mut answer_current: impl FnMut(&str) -> Option<A> + Send,
     ) -> AppResult<PosterOverlayImageRead<A>> {
         let Some(overlays) = self.poster_overlays() else {
             return Ok(PosterOverlayImageRead::Original);
@@ -2776,6 +2788,27 @@ impl AppUseCase {
             let Some(presented_url) = source.upstream_url.as_deref() else {
                 return Ok(PosterOverlayImageRead::Original);
             };
+            if let Some(edition) = edition {
+                match overlays
+                    .edition_image_or_answer(
+                        title_id,
+                        edition,
+                        variant,
+                        Some(presented_url),
+                        &mut answer_current,
+                        || self.overlay_pass(),
+                    )
+                    .await
+                {
+                    Ok(Some(read)) => return Ok(read),
+                    Ok(None) => {}
+                    // The title's own overlay is already drawn, so it stands
+                    // in; the edition is tried again on the next request.
+                    Err(error) => {
+                        tracing::warn!(title_id, %error, "edition poster render failed");
+                    }
+                }
+            }
             return overlays
                 .image_or_answer(title_id, variant, Some(presented_url), answer_current)
                 .await;

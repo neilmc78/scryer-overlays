@@ -303,6 +303,7 @@ fn catalog_item(value: &Value) -> Option<MediaServerCatalogItem> {
             .get("IndexNumber")
             .and_then(Value::as_i64)
             .map(|value| value as i32),
+        edition: None,
         episode_number_end: value
             .get("IndexNumberEnd")
             .and_then(Value::as_i64)

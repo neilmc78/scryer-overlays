@@ -1,5 +1,5 @@
-//! `GET /api/v3/history`: grabs, failed downloads and imports, newest first,
-//! in Sonarr's paging envelope.
+//! `GET /api/v3/history`: grabs, failed downloads, imports, file renames and
+//! file deletions, newest first, in Sonarr's paging envelope.
 
 use axum::{
     Json,
@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use scryer_application::arr_compat::{
-    ARR_HISTORY_MAX_MOVIE_IDS, ArrHistoryRequest, ArrHistoryView,
+    ARR_HISTORY_MAX_MOVIE_IDS, ArrHistoryFlavor, ArrHistoryRequest, ArrHistoryView,
 };
 use serde_json::{Map, Value, json};
 
@@ -21,6 +21,14 @@ use crate::middleware::map_app_error;
 /// The most event types one read may name.
 const EVENT_TYPES_MAX: usize = 32;
 
+/// The history flavor of the API being served.
+fn history_flavor(flavor: Flavor) -> ArrHistoryFlavor {
+    match flavor {
+        Flavor::Sonarr => ArrHistoryFlavor::Sonarr,
+        Flavor::Radarr => ArrHistoryFlavor::Radarr,
+    }
+}
+
 fn record_json(record: &ArrHistoryView, flavor: Flavor) -> Value {
     let mut data = Map::new();
     if let Some(file_id) = record.file_arr_id {
@@ -32,9 +40,20 @@ fn record_json(record: &ArrHistoryView, flavor: Flavor) -> Value {
     if let Some(path) = &record.imported_path {
         data.insert("importedPath".into(), json!(path));
     }
+    // A rename's new and old paths, and the path a deleted file had, under
+    // the keys Sonarr and Radarr use.
+    if let Some(path) = &record.path {
+        data.insert("path".into(), json!(path));
+    }
+    if let Some(path) = &record.source_path {
+        data.insert("sourcePath".into(), json!(path));
+    }
+    if let Some(reason) = record.delete_reason {
+        data.insert("reason".into(), json!(reason.as_str()));
+    }
     let mut value = json!({
         "id": record.arr_id,
-        "eventType": record.event.wire_name(),
+        "eventType": record.event.wire_name(history_flavor(flavor)),
         "downloadId": record.download_id,
         "sourceTitle": record.source_title,
         "date": record.date,
@@ -52,7 +71,9 @@ fn record_json(record: &ArrHistoryView, flavor: Flavor) -> Value {
 }
 
 /// `GET /api/v3/history`. Filters: `downloadId` (the id the download client
-/// reports for the job), `eventType` (1 grabbed, 3 imported, 4 failed; other
+/// reports for the job; it finds only grabs, imports and failures),
+/// `eventType` (1 grabbed, 3 imported, 4 failed, and on Sonarr 5 file deleted
+/// and 6 file renamed, on Radarr 6 file deleted and 8 file renamed; other
 /// types read as nothing), `episodeId` on Sonarr and `movieIds` on Radarr;
 /// paged by `page` and `pageSize` (default 10, at most 1000), newest first.
 /// Other parameters are ignored.
@@ -99,6 +120,7 @@ pub(super) async fn list(
         Flavor::Sonarr => None,
     };
     let request = ArrHistoryRequest {
+        flavor: history_flavor(state.flavor),
         event_codes,
         download_id: params
             .get("downloadId")
@@ -135,8 +157,9 @@ pub(super) async fn list(
 /// A record with no grab Scryer submitted is refused with 400 and
 /// `ARR_COMPAT_HISTORY_NO_GRAB`, where Sonarr's
 /// `FailedDownloadService.MarkAsFailed` throws an `InvalidOperationException`
-/// that its error pipeline answers with 400. An id that names no history
-/// record this endpoint may read is 404.
+/// that its error pipeline answers with 400. An id that names no grab,
+/// failed-download or import record this endpoint may read is 404, and so is
+/// a rename or deletion record: it has no download to mark failed.
 pub(super) async fn failed(
     State(state): State<CompatState>,
     path: LibraryPath,

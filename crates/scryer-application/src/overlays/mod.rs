@@ -6,6 +6,7 @@ mod collection_order;
 mod collections;
 mod dated;
 mod disk_estimate;
+mod editions;
 mod episode_masters;
 mod fields;
 mod item_artwork;
@@ -36,6 +37,7 @@ pub use disk_estimate::{
     EPISODE_OVERLAY_BYTES_PER_EPISODE, OverlayDiskEstimate, OverlayDiskEstimateParts,
     OverlayDiskUsage, POSTER_OVERLAY_BYTES_PER_TITLE,
 };
+pub use editions::{MovieVersionFile, TitleEdition, TitleEditions};
 pub use episode_masters::{
     EPISODE_MASTER_MAX_HEIGHT, EPISODE_MASTER_MAX_WIDTH, EPISODE_MASTER_SMALL_WIDTH,
     EpisodeMasterCandidate, EpisodeMasterCleanup, EpisodeMasterContext, EpisodeMasterCountParts,
@@ -76,9 +78,10 @@ pub use ports::{
     PosterOverlayPlexClient, PosterOverlayPreviewPoster, PosterOverlayPreviewRequest,
     PosterOverlayRenderRequest, PosterOverlayRendered, PosterOverlayRepository,
     PosterOverlaySettings, PosterOverlayState, PosterOverlayStatusCounts, PosterOverlayTemplate,
-    PosterOverlayThumbnailRequest, PosterOverlayVariant, PosterPushConnection,
-    PosterPushConnectionCounts, PosterPushState, PushComposeRequest, PushComposeSource, PushPixels,
-    StoredOriginal, StoredTemplateDrawing, poster_source_identity, poster_source_identity_is_of,
+    PosterOverlayThumbnailRequest, PosterOverlayVariant, PosterOverlayVariantRequest,
+    PosterPushConnection, PosterPushConnectionCounts, PosterPushState, PushComposeRequest,
+    PushComposeSource, PushPixels, StoredOriginal, StoredTemplateDrawing, poster_source_identity,
+    poster_source_identity_is_of,
 };
 pub use push::PosterPushCounts;
 pub use push_format::{

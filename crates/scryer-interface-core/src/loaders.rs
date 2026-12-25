@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use async_graphql::dataloader::{DataLoader, Loader};
 use async_graphql::runtime::{TokioSpawner, TokioTimer};
+use scryer_application::overlays::TitleEditions;
 use scryer_application::{
     AcquisitionScopeState, AppUseCase, CollectionEpisodeProgressSummary,
     CollectionMediaSizeSummary, EpisodeMediaAvailability, EpisodeMediaSizeSummary,
@@ -627,6 +628,15 @@ loader!(
     }
 );
 
+loader!(TitleEditionsLoader, String, TitleEditions, |ctx, keys| {
+    let titles = ctx
+        .app
+        .list_title_editions(&ctx.actor, keys)
+        .await
+        .map_err(to_gql_error)?;
+    Ok(by_id(titles, |title| title.title_id.clone()))
+});
+
 loader!(
     MovieMediaSummaryLoader,
     String,
@@ -731,6 +741,7 @@ pub struct RequestLoaders {
     pub ratings: DataLoader<RatingsLoader>,
     pub content_ratings: DataLoader<ContentRatingsLoader>,
     pub movie_media_summary: DataLoader<MovieMediaSummaryLoader>,
+    pub title_editions: DataLoader<TitleEditionsLoader>,
     pub list_memberships_for_title: DataLoader<ListMembershipsForTitleLoader>,
     pub series_movie_links_for_title: DataLoader<SeriesMovieLinksForTitleLoader>,
     pub wanted_item: DataLoader<WantedItemLoader>,
@@ -792,6 +803,7 @@ impl RequestLoaders {
             ratings: dl!(RatingsLoader),
             content_ratings: dl!(ContentRatingsLoader),
             movie_media_summary: dl!(MovieMediaSummaryLoader),
+            title_editions: dl!(TitleEditionsLoader),
             list_memberships_for_title: dl!(ListMembershipsForTitleLoader),
             series_movie_links_for_title: dl!(SeriesMovieLinksForTitleLoader),
             wanted_item: dl!(WantedItemLoader),

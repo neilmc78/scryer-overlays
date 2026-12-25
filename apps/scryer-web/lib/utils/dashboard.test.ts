@@ -10,7 +10,10 @@ import {
   formatTebibytes,
   groupStorageRootsByLibrary,
   isBreakingVersionChange,
+  formatStoragePercent,
+  storageLibraryBytes,
   storageRingPercents,
+  storageTilePercents,
   isProviderCoolingDown,
   isProviderErroring,
   summarizeIndexerHealth,
@@ -335,4 +338,101 @@ test("an uninspectable disk shows neither reading", () => {
     storageRingPercents({ usedBytes: null, totalBytes: null, rootBytes: 250 }),
     { diskPercent: null, folderPercent: null },
   );
+});
+
+test("a tile's ring and big figure are the root's own share of the disk", () => {
+  assert.deepEqual(
+    storageTilePercents({ usedBytes: 680, totalBytes: 1_900, rootBytes: 190 }),
+    { ringPercent: 10, diskPercent: (680 / 1_900) * 100, isOwnShare: true },
+  );
+});
+
+test("the disk's fullness, not the root's share, sets a tile's tone", () => {
+  // A small folder on a nearly full disk still warns.
+  const { ringPercent, diskPercent } = storageTilePercents({
+    usedBytes: 960,
+    totalBytes: 1_000,
+    rootBytes: 10,
+  });
+  assert.equal(ringPercent, 1);
+  assert.equal(diskPercent, 96);
+  assert.equal(usageTone(diskPercent ?? 0).tag, usageTone(96).tag);
+  assert.notEqual(usageTone(diskPercent ?? 0).tag, usageTone(1).tag);
+});
+
+test("two roots on one disk read differently", () => {
+  const disk = { usedBytes: 6_400, totalBytes: 17_300 };
+  const movies = storageTilePercents({ ...disk, rootBytes: 4_325 });
+  const anime = storageTilePercents({ ...disk, rootBytes: 173 });
+  assert.equal(movies.ringPercent, 25);
+  assert.equal(anime.ringPercent, 1);
+  assert.equal(movies.diskPercent, anime.diskPercent);
+  assert.equal(formatStoragePercent(movies.ringPercent), "25%");
+  assert.equal(formatStoragePercent(anime.ringPercent), "1%");
+});
+
+test("a tile without its own size rings the disk's fullness", () => {
+  assert.deepEqual(
+    storageTilePercents({ usedBytes: 200, totalBytes: 1_000, rootBytes: null }),
+    { ringPercent: 20, diskPercent: 20, isOwnShare: false },
+  );
+  assert.deepEqual(storageTilePercents({ usedBytes: 200, totalBytes: 1_000 }), {
+    ringPercent: 20,
+    diskPercent: 20,
+    isOwnShare: false,
+  });
+});
+
+test("a root's share never passes its disk's fullness", () => {
+  assert.deepEqual(
+    storageTilePercents({ usedBytes: 200, totalBytes: 1_000, rootBytes: 900 }),
+    { ringPercent: 20, diskPercent: 20, isOwnShare: true },
+  );
+});
+
+test("an uninspectable disk leaves a tile's readings unknown", () => {
+  assert.deepEqual(
+    storageTilePercents({ usedBytes: null, totalBytes: null, rootBytes: 250 }),
+    { ringPercent: null, diskPercent: null, isOwnShare: false },
+  );
+  assert.equal(formatStoragePercent(null), "—");
+});
+
+test("a share too small to round up reads as under one percent", () => {
+  assert.equal(formatStoragePercent((50 / 17_300) * 100), "<1%");
+  assert.equal(formatStoragePercent(0), "0%");
+  assert.equal(formatStoragePercent(0.5), "1%");
+  assert.equal(formatStoragePercent(37.4), "37%");
+});
+
+test("a library's size is the sum of its roots' sizes", () => {
+  assert.equal(
+    storageLibraryBytes([
+      { libraryBytes: 2_030, rootBytes: 1_980 },
+      { libraryBytes: 2_030, rootBytes: 50 },
+    ]),
+    2_030,
+  );
+  assert.equal(
+    storageLibraryBytes([
+      { libraryBytes: 9_999, rootBytes: 0 },
+      { libraryBytes: 9_999, rootBytes: 50 },
+    ]),
+    50,
+  );
+});
+
+test("a library missing a root's size falls back to its reported size", () => {
+  assert.equal(
+    storageLibraryBytes([
+      { libraryBytes: 2_030, rootBytes: 1_980 },
+      { libraryBytes: 2_030, rootBytes: null },
+    ]),
+    2_030,
+  );
+  assert.equal(
+    storageLibraryBytes([{ libraryBytes: null, rootBytes: null }, {}]),
+    null,
+  );
+  assert.equal(storageLibraryBytes([]), null);
 });

@@ -1994,6 +1994,13 @@ async fn bootstrap_application(
                 &disabled_builtin_plugins,
             ),
         )))
+        .with_metadata_plugin_provider(Arc::new(
+            scryer_plugins::DynamicMetadataPluginProvider::new(
+                // Installed metadata providers are loaded with every other
+                // family by `load_runtime_plugins_at_boot`.
+                scryer_plugins::build_metadata_plugin_provider_from_runtime_plugins(&[]),
+            ),
+        ))
         .with_plugin_descriptor_loader(Arc::new(scryer_plugins::WasmPluginDescriptorLoader))
         .with_tracked_download_handle(TrackedDownloadHandle::new(tracked_download_tx))
         .with_poster_overlays(build_poster_overlays(
@@ -2999,6 +3006,7 @@ struct MediaImageRouteState {
 
 async fn media_image_route_handler(
     State(state): State<MediaImageRouteState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
     headers: HeaderMap,
     path: AxumPath<(String, String)>,
 ) -> Response {
@@ -3008,9 +3016,12 @@ async fn media_image_route_handler(
     // from its ETag without reading the image.
     match state
         .app
-        .poster_overlay_image_for_media_token(token, variant, |etag| {
-            title_image_not_modified(etag, None, &headers)
-        })
+        .poster_overlay_image_for_media_token(
+            token,
+            variant,
+            query.get("edition").map(String::as_str),
+            |etag| title_image_not_modified(etag, None, &headers),
+        )
         .await
     {
         Ok(PosterOverlayImageRead::Answered(response)) => return response,

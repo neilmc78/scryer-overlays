@@ -760,6 +760,12 @@ impl PosterOverlayRepository for CountingStore {
     async fn load_inputs_many(&self, title_ids: &[String]) -> AppResult<Vec<PosterOverlayInputs>> {
         self.inner.load_inputs_many(title_ids).await
     }
+    async fn list_movie_version_files(
+        &self,
+        title_ids: &[String],
+    ) -> AppResult<Vec<scryer_application::overlays::MovieVersionFile>> {
+        self.inner.list_movie_version_files(title_ids).await
+    }
     async fn list_enabled_title_ids(
         &self,
         after_title_id: Option<&str>,

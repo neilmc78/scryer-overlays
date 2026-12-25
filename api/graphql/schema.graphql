@@ -20985,6 +20985,16 @@ type MediaServerPlaybackLinkPayload {
 	Browser URL for the exact provider media item.
 	"""
 	href: String!
+	"""
+	Set when the server keeps an item per edition of the movie: the `key`
+	of the title's edition this link opens, empty for the item that names
+	no edition.
+	"""
+	editionKey: String
+	"""
+	Name of the edition this link opens, or null when it names none.
+	"""
+	editionName: String
 }
 
 """
@@ -39352,6 +39362,27 @@ type TitleCreditPayload {
 }
 
 """
+One edition of a movie that has several, such as its theatrical and final
+cuts.
+"""
+type TitleEditionPayload {
+	"""
+	Identifies the edition within its title; empty for the files that name
+	no edition. Pass it as the `edition` parameter of the title's
+	`posterUrl` for a poster drawn from this edition's files.
+	"""
+	key: String!
+	"""
+	Edition name as its files give it, or null for the files that name none.
+	"""
+	name: String
+	"""
+	Media files of this edition.
+	"""
+	mediaFileIds: [ID!]!
+}
+
+"""
 One external rating source and its normalized score.
 """
 type TitleExternalRatingPayload {
@@ -40364,6 +40395,11 @@ type TitlePayload {
 	Every episode record of the title, specials and placeholders included.
 	"""
 	episodeRecordsTotal: Int
+	"""
+	The movie's editions when its files hold two or more, files that name
+	no edition counting as one; empty otherwise and for series and anime.
+	"""
+	editions: [TitleEditionPayload!]!
 	"""
 	Primary movie media resolution.
 	"""

@@ -7,7 +7,12 @@ import {
   useOverviewElementScrollRestoration,
 } from "@/lib/hooks/use-overview-window-scroll-restoration";
 import type { TitleRecord } from "@/lib/types";
-import { selectPosterVariantUrl } from "@/lib/utils/poster-images";
+import {
+  editionCardPosterUrl,
+  editionCards,
+  type EditionCard,
+  type TitleEdition,
+} from "@/lib/utils/edition-cards";
 import { TitleCard } from "@/components/title-card";
 import { titleDownloadActivityCornerBadge } from "@/components/common/title-download-activity";
 import {
@@ -35,6 +40,12 @@ type PosterGridProps = {
   selectedTitleId?: string | null;
   contextPanelId?: string;
   onSelectTitle?: (title: TitleRecord) => void;
+  /** Show a movie with several editions as one card per edition. */
+  splitEditions?: boolean;
+  /** The edition whose card the selected title was opened from. */
+  selectedEditionKey?: string | null;
+  /** Told which edition's card is being opened, null for a whole title. */
+  onOpenEdition?: (title: TitleRecord, edition: TitleEdition | null) => void;
   onDelete: (title: TitleRecord) => void;
   onAutoQueue: (title: TitleRecord) => void;
   isDeletingById: Record<string, boolean>;
@@ -68,6 +79,9 @@ export const PosterGrid = React.memo(function PosterGrid({
   selectedTitleId,
   contextPanelId,
   onSelectTitle,
+  splitEditions = false,
+  selectedEditionKey = null,
+  onOpenEdition,
   overviewTargetView,
   showScanLibraryAction = false,
   showConfigureRootsAction = false,
@@ -85,6 +99,10 @@ export const PosterGrid = React.memo(function PosterGrid({
   bulkActionBusy = false,
 }: PosterGridProps) {
   const t = useTranslate();
+  const cards = React.useMemo(
+    () => editionCards(titles, splitEditions),
+    [splitEditions, titles],
+  );
   const endSentinelRef = React.useRef<HTMLDivElement | null>(null);
   const gridRef = React.useRef<HTMLDivElement | null>(null);
   // On Glass the grid fades its tiles out at an edge with more past it.
@@ -166,12 +184,20 @@ export const PosterGrid = React.memo(function PosterGrid({
       }
     >
       <div className="poster-grid-responsive grid justify-start gap-3.5">
-        {titles.map((title) => (
+        {cards.map(({ id, title, edition }) => (
           <PosterCard
-            key={title.id}
+            key={id}
+            cardId={id}
             title={title}
+            edition={edition}
+            onOpenEdition={onOpenEdition}
             onOpenOverview={onOpenOverview}
-            selected={selectedTitleId === title.id}
+            selected={
+              selectedTitleId === title.id &&
+              (edition === null ||
+                selectedEditionKey === null ||
+                selectedEditionKey === edition.key)
+            }
             contextPanelId={contextPanelId}
             onSelectTitle={onSelectTitle}
             overviewTargetView={overviewTargetView}
@@ -191,7 +217,10 @@ export const PosterGrid = React.memo(function PosterGrid({
 });
 
 type PosterCardProps = {
+  cardId: string;
   title: TitleRecord;
+  edition: EditionCard<TitleRecord>["edition"];
+  onOpenEdition?: (title: TitleRecord, edition: TitleEdition | null) => void;
   onOpenOverview: (
     targetView: ViewId,
     overviewTarget: OverviewTitleTarget,
@@ -208,7 +237,10 @@ type PosterCardProps = {
 };
 
 const PosterCard = React.memo(function PosterCard({
+  cardId,
   title,
+  edition,
+  onOpenEdition,
   onOpenOverview,
   selected,
   contextPanelId,
@@ -222,7 +254,10 @@ const PosterCard = React.memo(function PosterCard({
 }: PosterCardProps) {
   const location = useLocation();
   const t = useTranslate();
-  const posterUrl = selectPosterVariantUrl(title.posterUrl, "w250");
+  const posterUrl = editionCardPosterUrl(title.posterUrl, edition);
+  const cardTitle = edition
+    ? `${title.name} · ${edition.name ?? t("title.editionNone")}`
+    : title.name;
   const contextPanelControlsId =
     selected && onSelectTitle ? contextPanelId : undefined;
   const handleActivate = React.useCallback(() => {
@@ -230,6 +265,7 @@ const PosterCard = React.memo(function PosterCard({
       onToggleSelected(title.id);
       return;
     }
+    onOpenEdition?.(title, edition);
     if (onSelectTitle) {
       persistOverviewWindowScroll(location.pathname);
       onSelectTitle(title);
@@ -238,7 +274,9 @@ const PosterCard = React.memo(function PosterCard({
     persistOverviewWindowScroll(location.pathname);
     onOpenOverview(overviewTargetView, title);
   }, [
+    edition,
     location.pathname,
+    onOpenEdition,
     onOpenOverview,
     onSelectTitle,
     onToggleSelected,
@@ -250,7 +288,7 @@ const PosterCard = React.memo(function PosterCard({
   return (
     <div className="cv-auto-poster" data-catalog-title-id={title.id}>
       <TitleCard
-        title={title.name}
+        title={cardTitle}
         year={title.year ?? null}
         posterUrl={posterUrl}
         metadataFetchedAt={title.metadataFetchedAt}
@@ -268,7 +306,7 @@ const PosterCard = React.memo(function PosterCard({
         selectionControl={
           onToggleSelected ? (
             <Checkbox
-              id={titleOverviewSelectId(title.id)}
+              id={titleOverviewSelectId(cardId)}
               checked={checked}
               onCheckedChange={() => onToggleSelected(title.id)}
               aria-label={t("title.selectTitle", { name: title.name })}
@@ -289,7 +327,7 @@ const PosterCard = React.memo(function PosterCard({
         emptyLabel={t("label.noArt")}
         onOpen={handleActivate}
         interactiveProps={{
-          id: titleOverviewOpenButtonId(title.id),
+          id: titleOverviewOpenButtonId(cardId),
           "aria-current": selected ? "true" : undefined,
           "aria-controls": contextPanelControlsId,
         }}

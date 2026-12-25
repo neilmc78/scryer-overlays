@@ -16,6 +16,7 @@ import {
   EyeOff,
   FolderInput,
   FolderPen,
+  Layers,
   LayoutGrid,
   LayoutList,
   Maximize2,
@@ -206,6 +207,11 @@ import { persistOverviewWindowScroll } from "@/lib/hooks/use-overview-window-scr
 import { releaseSupportsAdditionalFileQueue } from "@/lib/utils/release-queue-scope";
 import type { LocalPathStyle } from "@/lib/utils/local-path-style";
 import type { ContentViewMode } from "./media-content/content-view-mode";
+import {
+  editionCardPosterUrl,
+  playbackLinksForEdition,
+  type TitleEdition,
+} from "@/lib/utils/edition-cards";
 import { catalogViewModeOptions } from "@/lib/utils/catalog-view-preferences";
 import {
   INITIAL_GRAPH_PAGING_STATE,
@@ -1107,6 +1113,7 @@ function TitleContextReleaseSearchPanel({
 
 function TitleContextPanel({
   id,
+  openedEdition = null,
   title,
   discoveryGroups,
   libraries,
@@ -1157,6 +1164,8 @@ function TitleContextPanel({
   className,
 }: {
   id?: string;
+  /** The edition whose card opened the title, null for the whole movie. */
+  openedEdition?: TitleEdition | null;
   title: TitleRecord | null;
   discoveryGroups: CatalogDiscoveryGroup[];
   libraries: LibraryRecord[];
@@ -1466,7 +1475,12 @@ function TitleContextPanel({
     );
   }
 
-  const posterUrl = selectPosterVariantUrl(title.posterUrl, "w250");
+  // An edition opened from its own card is shown and watched as that edition.
+  const posterUrl = editionCardPosterUrl(title.posterUrl, openedEdition);
+  const playbackLinks = playbackLinksForEdition(
+    title.playbackLinks ?? [],
+    openedEdition?.key ?? null,
+  );
   const moviePoster = (
     <TitlePosterSlot
       src={posterUrl}
@@ -1550,9 +1564,9 @@ function TitleContextPanel({
             onClose={onClearSelection}
             leadingAction={titleListDisclosure}
             headerActions={
-              (title.playbackLinks?.length ?? 0) > 0 ? (
+              playbackLinks.length > 0 ? (
                 <WatchInMediaServerMenu
-                  links={title.playbackLinks}
+                  links={playbackLinks}
                   showLabel
                   className="justify-end"
                 />
@@ -1853,6 +1867,7 @@ function TitleContextPanel({
             }
           >
             <MediaFilesOnDiskPanel
+              highlightedFileIds={openedEdition?.mediaFileIds}
               emptyMessage={t("title.noFilesTracked")}
               emptyHint={t("title.noFilesTrackedHint")}
               mediaFiles={titleMediaFiles}
@@ -2334,6 +2349,9 @@ export function MediaContentView({
     /** Whether the view mode is still loading. */
     viewModePending: boolean;
     setViewMode: (value: ContentViewMode) => void;
+    /** Whether movies with several editions show one poster card each. */
+    splitEditions: boolean;
+    setSplitEditions: (value: boolean) => void;
     selectedTitleIds: ReadonlySet<string>;
     toggleTitleSelection: (titleId: string) => void;
     toggleAllVisibleTitles: (checked: boolean) => void;
@@ -2546,6 +2564,8 @@ export function MediaContentView({
     viewMode,
     viewModePending,
     setViewMode,
+    splitEditions,
+    setSplitEditions,
     selectedTitleIds,
     toggleTitleSelection,
     toggleAllVisibleTitles,
@@ -3105,6 +3125,21 @@ export function MediaContentView({
     ? activeOverviewTitleId
     : null;
   const onSelectTitleForContextPanel = handleSelectOverviewTitle;
+  // The edition whose card opened the title, marked in its file list. It
+  // counts only while that title is the open one.
+  const [openedEdition, setOpenedEdition] = React.useState<{
+    titleId: string;
+    edition: TitleEdition;
+  } | null>(null);
+  const handleOpenEdition = React.useCallback(
+    (title: TitleRecord, edition: TitleEdition | null) =>
+      setOpenedEdition(edition ? { titleId: title.id, edition } : null),
+    [],
+  );
+  const selectedEdition =
+    splitEditions && openedEdition?.titleId === activeOverviewTitleId
+      ? (openedEdition?.edition ?? null)
+      : null;
   const handleOpenOverviewFromContext = React.useCallback(
     (targetView: ViewId, overviewTarget: OverviewTitleTarget) => {
       if (effectiveViewMode === "poster") {
@@ -3696,6 +3731,27 @@ export function MediaContentView({
           <span className="max-sm:sr-only">{t("libraryGraph.resetView")}</span>
         </Button>
       ) : null}
+      {view === "movies" && effectiveViewMode === "poster" ? (
+        <ToggleGroup
+          type="multiple"
+          variant="outline"
+          value={splitEditions ? ["editions"] : []}
+          onValueChange={(value) => setSplitEditions(value.length > 0)}
+          size="sm"
+          className="h-[2.8125rem] w-auto shrink-0 justify-center rounded-[11px] border !border-[rgba(var(--scry-accent-rgb),0.55)] bg-[var(--scry-inset)] p-[0.28125rem] shadow-none"
+        >
+          <ToggleGroupItem
+            value="editions"
+            variant="outline"
+            size="sm"
+            aria-label={t("title.editionCards")}
+            title={t("title.editionCards")}
+            className="h-9 w-9 px-0"
+          >
+            <Layers className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
+          </ToggleGroupItem>
+        </ToggleGroup>
+      ) : null}
       <ToggleGroup
         type="single"
         variant="outline"
@@ -4282,6 +4338,9 @@ export function MediaContentView({
                   titleCollectionView = (
                     <PosterGrid
                       key={`${view}-poster-grid`}
+                      splitEditions={splitEditions && isMovieView}
+                      selectedEditionKey={selectedEdition?.key ?? null}
+                      onOpenEdition={handleOpenEdition}
                       titles={monitoredTitles}
                       catalogInitialLoadComplete={titleListInitialLoadComplete}
                       catalogHasMoreTitles={catalogHasMoreTitles}
@@ -4636,6 +4695,7 @@ export function MediaContentView({
                 ) : (
                   <TitleContextPanel
                     id={selectedTitleContextPanelId}
+                    openedEdition={selectedEdition}
                     title={activeOverviewTitle}
                     discoveryGroups={deferredCatalogDiscoveryGroups}
                     libraries={libraries}

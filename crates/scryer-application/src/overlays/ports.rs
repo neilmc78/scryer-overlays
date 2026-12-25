@@ -584,6 +584,12 @@ pub trait PosterOverlayRepository: Send + Sync {
     /// for the whole list. A title that no longer exists is absent.
     async fn load_inputs_many(&self, title_ids: &[String]) -> AppResult<Vec<PosterOverlayInputs>>;
     async fn load_inputs(&self, title_id: &str) -> AppResult<Option<PosterOverlayInputs>>;
+    /// Every file of each movie among `title_ids` that has more than one,
+    /// by title and file id. Other titles are absent.
+    async fn list_movie_version_files(
+        &self,
+        title_ids: &[String],
+    ) -> AppResult<Vec<super::MovieVersionFile>>;
     /// What putting season and episode badges back reads about each title:
     /// its library, whether overlays are on there, its facet and its TMDB,
     /// TVDB and IMDb ids. Every other field is left at its default. A title
@@ -1073,6 +1079,16 @@ pub struct PosterOverlayRenderRequest {
     pub keep_push_base: bool,
 }
 
+/// One size of an overlaid poster, drawn while a request waits for it.
+#[derive(Clone, Debug)]
+pub struct PosterOverlayVariantRequest {
+    pub original: Vec<u8>,
+    pub template_svg: String,
+    pub countdown_svg: Arc<str>,
+    pub values: std::collections::BTreeMap<&'static str, String>,
+    pub variant: PosterOverlayVariant,
+}
+
 #[derive(Clone, Debug)]
 pub struct PosterOverlayRendered {
     /// AVIF bytes for every variant the UI serves.
@@ -1436,6 +1452,9 @@ pub trait PosterOverlayEngine: Send + Sync {
     /// copies the UI serves.
     async fn render(&self, request: PosterOverlayRenderRequest)
     -> AppResult<PosterOverlayRendered>;
+    /// CPU work off the artwork pool, for a request: one size of an overlaid
+    /// poster as a lossy WebP without the overlay marker. Never stored.
+    async fn render_variant(&self, request: PosterOverlayVariantRequest) -> AppResult<Vec<u8>>;
     /// CPU work on the artwork pool: a title poster to push, composed once
     /// and fitted within the portrait push bounds. Never written to disk.
     async fn compose_push(&self, request: PushComposeRequest) -> AppResult<PushPixels>;

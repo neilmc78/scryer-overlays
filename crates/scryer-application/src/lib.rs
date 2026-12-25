@@ -126,6 +126,7 @@ pub mod lifecycle_claims;
 pub mod lists;
 pub mod media_file_profile_move_refusal;
 pub mod media_file_source;
+pub mod metadata_plugins;
 pub use lists::{ListPluginProvider, ListProviderClient, NullListPluginProvider};
 pub mod lifecycle_rules;
 pub mod location;
@@ -599,7 +600,10 @@ pub use plugins::plugins::{
     ManualPluginPreview, PluginCatalogStatus, RegistryPlugin, RulePackRegistryEntry,
     RulePackTemplate, VerifiedRulePack,
 };
-pub use ports::{MediaServerCatalogItem, MediaServerCatalogItemKind, RuleSetHistoryChange};
+pub use ports::{
+    MediaServerCatalogItem, MediaServerCatalogItemKind, MediaServerTitleVersion,
+    RuleSetHistoryChange,
+};
 pub use request_rules::{
     ALL_FALLBACKS, ArbitratedShaping, Arbitration, ArbitrationReason, FALLBACK_ERROR,
     FALLBACK_HELD, FALLBACK_LIBRARY_PERMISSION, FALLBACK_NO_RULE_MATCHED, FALLBACK_RULE_MANUAL,

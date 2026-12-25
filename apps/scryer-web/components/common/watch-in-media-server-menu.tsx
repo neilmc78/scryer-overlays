@@ -18,6 +18,9 @@ export type MediaServerPlaybackLink = {
   displayName: string;
   provider: "JELLYFIN" | "PLEX" | "EMBY";
   href: string;
+  /** The edition this link opens, on a server that keeps an item per edition. */
+  editionKey?: string | null;
+  editionName?: string | null;
 };
 
 const providerIconSrc: Record<MediaServerPlaybackLink["provider"], string> = {
@@ -31,6 +34,13 @@ const providerLabel: Record<MediaServerPlaybackLink["provider"], string> = {
   PLEX: "Plex",
   EMBY: "Emby",
 };
+
+/** Identifies a link among a title's: a server may have one per edition. */
+function playbackLinkKey(link: MediaServerPlaybackLink): string {
+  return link.editionKey
+    ? `${link.connectionId}-${link.editionKey}`
+    : link.connectionId;
+}
 
 /** Direct provider links for a title or episode that passed playback authorization. */
 export function WatchInMediaServerMenu({
@@ -50,17 +60,23 @@ export function WatchInMediaServerMenu({
   const t = useTranslate();
   if (!links || links.length === 0) return null;
 
-  const linkId = (connectionId: string) =>
-    idScope
-      ? selectorId("watch-in-media-server", idScope, connectionId)
-      : undefined;
+  const linkId = (key: string) =>
+    idScope ? selectorId("watch-in-media-server", idScope, key) : undefined;
   const stopParentNavigation = (event: SyntheticEvent) => {
     event.stopPropagation();
   };
-  const openPlaybackLink = (connectionId: string) => {
-    const link = links.find(
-      (candidate) => candidate.connectionId === connectionId,
+  const linkName = (link: MediaServerPlaybackLink) => {
+    const server = `${providerLabel[link.provider]} — ${link.displayName}`;
+    if (link.editionName) return `${server} · ${link.editionName}`;
+    // "No edition" only means something beside the server's other editions: a
+    // plain film kept in two libraries has one link and no edition to name.
+    const besideEditions = links.some(
+      (other) => other !== link && other.connectionId === link.connectionId,
     );
+    return besideEditions ? `${server} · ${t("title.editionNone")}` : server;
+  };
+  const openPlaybackLink = (key: string) => {
+    const link = links.find((candidate) => playbackLinkKey(candidate) === key);
     if (!link) return;
     window.open(link.href, "_blank", "noopener,noreferrer");
   };
@@ -89,13 +105,9 @@ export function WatchInMediaServerMenu({
             className="min-w-[12rem]"
           >
             {links.map((link) => {
-              const provider = providerLabel[link.provider];
+              const key = playbackLinkKey(link);
               return (
-                <SelectItem
-                  key={link.connectionId}
-                  id={linkId(link.connectionId)}
-                  value={link.connectionId}
-                >
+                <SelectItem key={key} id={linkId(key)} value={key}>
                   <span className="flex min-w-0 items-center gap-2">
                     <img
                       src={providerIconSrc[link.provider]}
@@ -103,9 +115,7 @@ export function WatchInMediaServerMenu({
                       aria-hidden="true"
                       className="h-4 w-4 shrink-0 object-contain"
                     />
-                    <span className="truncate">
-                      {provider} — {link.displayName}
-                    </span>
+                    <span className="truncate">{linkName(link)}</span>
                   </span>
                 </SelectItem>
               );
@@ -123,12 +133,12 @@ export function WatchInMediaServerMenu({
       className={cn("flex flex-wrap items-center gap-1.5", className)}
     >
       {links.map((link) => {
-        const provider = providerLabel[link.provider];
-        const label = `${t("label.watchIn")} ${provider} — ${link.displayName}`;
+        const key = playbackLinkKey(link);
+        const label = `${t("label.watchIn")} ${linkName(link)}`;
 
         return (
           <IconButton
-            key={link.connectionId}
+            key={key}
             asChild
             label={label}
             tooltipSide="top"
@@ -143,7 +153,7 @@ export function WatchInMediaServerMenu({
             )}
           >
             <a
-              id={linkId(link.connectionId)}
+              id={linkId(key)}
               href={link.href}
               target="_blank"
               rel="noopener noreferrer"

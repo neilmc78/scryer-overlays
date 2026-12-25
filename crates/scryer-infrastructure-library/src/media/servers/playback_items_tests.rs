@@ -8,7 +8,7 @@
 use std::sync::{Arc, RwLock};
 
 use chrono::{TimeZone, Utc};
-use scryer_application::MediaServerConnectionRepository;
+use scryer_application::{MediaServerConnectionRepository, MediaServerTitleVersion};
 use scryer_domain::{MediaServerPlaybackEntityKind, MediaServerPlaybackItem};
 use sqlx::sqlite::SqlitePoolOptions;
 
@@ -33,10 +33,15 @@ async fn store() -> MediaServerConnectionStore {
     )
     .await
     .expect("fresh migrations should apply");
-    let datastore = StoreDatastore::Sqlite {
+    store_on(StoreDatastore::Sqlite {
         pool,
         writer_gate: Arc::new(tokio::sync::Mutex::new(())),
-    };
+    })
+    .await
+}
+
+/// The store on a migrated database, with [`CONNECTIONS`] in it.
+async fn store_on(datastore: StoreDatastore) -> MediaServerConnectionStore {
     for connection_id in CONNECTIONS {
         SqlRuntime::execute_write(
             &datastore,
@@ -684,4 +689,135 @@ async fn a_batch_that_maps_what_is_stored_writes_nothing() {
         .await
         .expect("changed batch");
     assert_ne!(total_changes(&store).await, before);
+}
+
+#[tokio::test]
+async fn title_versions_are_replaced_per_connection_and_read_by_title() {
+    let store = store().await;
+    let version = |connection: &str, title: &str, edition: Option<&str>| MediaServerTitleVersion {
+        connection_id: connection.into(),
+        title_id: title.into(),
+        provider_item_id: "11".into(),
+        edition: edition.map(Into::into),
+    };
+    let scan = vec![
+        version("connection-c", "title-1", Some("Final Cut")),
+        version("connection-c", "title-2", None),
+    ];
+    store
+        .replace_title_versions_for_connection("connection-c", scan.clone())
+        .await
+        .expect("first scan");
+    // The same scan again writes nothing.
+    let before = total_changes(&store).await;
+    store
+        .replace_title_versions_for_connection("connection-c", scan)
+        .await
+        .expect("same scan");
+    assert_eq!(total_changes(&store).await, before);
+    store.delete("connection-c").await.expect("delete");
+
+    assert_title_versions(&store).await;
+}
+
+#[tokio::test]
+async fn postgres_title_versions_are_replaced_per_connection_and_read_by_title() {
+    let Ok(url) = std::env::var("SCRYER_TEST_POSTGRES_URL") else {
+        eprintln!("skipped: SCRYER_TEST_POSTGRES_URL must name an isolated test database");
+        return;
+    };
+    let admin = sqlx::PgPool::connect(&url).await.expect("postgres");
+    let schema = format!("title_versions_{}", uuid::Uuid::new_v4().simple());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+        .execute(&admin)
+        .await
+        .expect("create schema");
+    let options: sqlx::postgres::PgConnectOptions = url.parse().expect("postgres URL");
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_with(options.options([("search_path", schema.as_str())]))
+        .await
+        .expect("schema pool");
+    scryer_infrastructure_datastore::postgres::replay_source_catalog_for_fresh_install(&pool, None)
+        .await
+        .expect("fresh migrations should apply");
+    let store = store_on(StoreDatastore::Postgres { pool: pool.clone() }).await;
+    assert_title_versions(&store).await;
+    pool.close().await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&admin)
+        .await
+        .expect("drop schema");
+}
+
+async fn assert_title_versions(store: &MediaServerConnectionStore) {
+    let version = |connection: &str, title: &str, item: &str, edition: Option<&str>| {
+        MediaServerTitleVersion {
+            connection_id: connection.into(),
+            title_id: title.into(),
+            provider_item_id: item.into(),
+            edition: edition.map(Into::into),
+        }
+    };
+    let final_cut = version("connection-a", "title-1", "11", Some("Final Cut"));
+    let plain = version("connection-a", "title-1", "12", None);
+    let other_title = version("connection-a", "title-2", "21", None);
+    let other_connection = version("connection-b", "title-1", "31", None);
+    let first = vec![plain.clone(), final_cut.clone(), other_title.clone()];
+    store
+        .replace_title_versions_for_connection("connection-a", first.clone())
+        .await
+        .expect("first scan");
+    store
+        .replace_title_versions_for_connection("connection-b", vec![other_connection.clone()])
+        .await
+        .expect("another connection");
+
+    let read = async |titles: &[&str]| {
+        store
+            .list_title_versions(&titles.iter().map(ToString::to_string).collect::<Vec<_>>())
+            .await
+            .expect("versions")
+    };
+    assert_eq!(
+        read(&["title-1", "title-9"]).await,
+        [final_cut.clone(), plain, other_connection.clone()]
+    );
+    assert!(read(&[]).await.is_empty());
+
+    // The same scan again changes nothing.
+    store
+        .replace_title_versions_for_connection("connection-a", first)
+        .await
+        .expect("same scan");
+
+    // Versions the server no longer keeps go; another connection's stay, and
+    // the single items other code decides by are never touched.
+    store
+        .replace_title_versions_for_connection("connection-a", vec![other_title.clone()])
+        .await
+        .expect("next scan");
+    assert_eq!(
+        read(&["title-1", "title-2"]).await,
+        [other_title.clone(), other_connection]
+    );
+    assert!(
+        store
+            .list_playback_items_for_entities(&[(
+                MediaServerPlaybackEntityKind::Title,
+                "title-1".to_string()
+            )])
+            .await
+            .expect("playback items")
+            .is_empty()
+    );
+    assert!(
+        store
+            .replace_title_versions_for_connection("connection-b", vec![final_cut])
+            .await
+            .is_err()
+    );
+
+    // A deleted connection takes its versions with it.
+    store.delete("connection-b").await.expect("delete");
+    assert_eq!(read(&["title-1", "title-2"]).await, [other_title]);
 }

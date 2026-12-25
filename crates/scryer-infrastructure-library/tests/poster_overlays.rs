@@ -19,7 +19,7 @@ use scryer_application::overlays::{
     AppPosterOverlayServices, Countdowns, DEFAULT_POSTER_TEMPLATE_ID, ItemArtwork, ItemArtworkRead,
     ItemBadges, OverlayPass, PageDeletionDates, PlexMaintenanceWindow, PlexMovieVersion,
     PlexPosterItem, PlexPosterUpload, PosterCountdownStyle, PosterOverlayDeletionDates,
-    PosterOverlayImage, PosterOverlayImageRead, PosterOverlayJellyfinClient,
+    PosterOverlayEngine, PosterOverlayImage, PosterOverlayImageRead, PosterOverlayJellyfinClient,
     PosterOverlayLibraryUpdate, PosterOverlayPlexClient, PosterOverlayRepository,
     PosterOverlayTemplate, PosterPushState, PushImageFormat, change_key_countdown,
     image_content_type, overlay_title_for_proxy_source, reasons,
@@ -574,6 +574,26 @@ async fn render_then_rebuild_only_when_inputs_change(
             .iter()
             .all(|library| !library.enabled && !library.episodes_enabled)
     );
+
+    // A movie's files are listed once it has more than one of them.
+    let titles = [TITLE.to_string(), "title-none".to_string()];
+    let listed = store.list_movie_version_files(&titles).await.unwrap();
+    assert!(listed.is_empty(), "{listed:?}");
+    exec(
+        &datastore,
+        "INSERT INTO media_files (id, title_id, file_path, size_bytes, created_at, edition)
+         VALUES ('file-2', {}, '/movies/Fixture/Fixture 2.mkv', 1, {}, 'Final Cut')",
+        vec![SqlArg::Text(TITLE.into()), SqlArg::Timestamp(Utc::now())],
+    )
+    .await;
+    let listed = store.list_movie_version_files(&titles).await.unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|file| (file.media_file_id.as_str(), file.edition.as_deref()))
+            .collect::<Vec<_>>(),
+        [("file-1", None), ("file-2", Some("Final Cut"))]
+    );
 }
 
 /// Deletion dates by title, recording every read. A dated title is in
@@ -650,6 +670,313 @@ impl PosterOverlayDeletionDates for ScriptedDates {
             .map(|id| ("rule-1".to_string(), id))
             .collect())
     }
+}
+
+/// A movie with several editions serves a poster for each, drawn from that
+/// edition's files, without recording or storing anything for it.
+#[tokio::test]
+async fn each_edition_of_a_movie_serves_its_own_poster() {
+    async fn sized(
+        overlays: &AppPosterOverlayServices,
+        key: &str,
+        variant: &str,
+        revalidated: Option<&str>,
+    ) -> Option<PosterOverlayImageRead<String>> {
+        let mut answer = |etag: &str| (Some(etag) == revalidated).then(|| etag.to_string());
+        overlays
+            .edition_image_or_answer(TITLE, key, variant, None, &mut answer, || async {
+                Ok(plain_pass())
+            })
+            .await
+            .unwrap()
+    }
+    async fn edition(
+        overlays: &AppPosterOverlayServices,
+        key: &str,
+        revalidated: Option<&str>,
+    ) -> Option<PosterOverlayImageRead<String>> {
+        sized(overlays, key, "w250", revalidated).await
+    }
+    fn image(read: Option<PosterOverlayImageRead<String>>) -> PosterOverlayImage {
+        match read {
+            Some(PosterOverlayImageRead::Image(image)) => image,
+            other => panic!("expected an edition poster, got {other:?}"),
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let services = SqliteServices::new(dir.path().join("scryer.db").to_string_lossy())
+        .await
+        .expect("sqlite services");
+    let datastore = services.datastore();
+    seed(&datastore).await;
+    let fetch = Arc::new(ScriptedFetch::default());
+    fetch.serve(poster(10));
+    let store = Arc::new(PosterOverlayStore::new(datastore.clone()));
+    let overlays = AppPosterOverlayServices::new(
+        store.clone(),
+        Arc::new(OverlayEngine::new(dir.path(), fetch.clone()).unwrap()),
+    );
+    store
+        .set_library_config(&library_switches(LIBRARY, true, false))
+        .await
+        .unwrap();
+    let titles = [TITLE.to_string()];
+
+    // One file: the title's own poster shows its only edition.
+    rendered_hash(overlays.pass_title(TITLE).await);
+    assert!(
+        store
+            .list_movie_version_files(&titles)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(edition(&overlays, "", None).await.is_none());
+
+    exec(
+        &datastore,
+        "INSERT INTO media_files (id, title_id, file_path, size_bytes, created_at,
+                                  video_width, video_height, audio_codec, audio_channels)
+         VALUES ('file-2', {}, {}, 1, {}, 1280, 720, 'aac', 2)",
+        vec![
+            SqlArg::Text(TITLE.into()),
+            SqlArg::Text("/movies/Fixture/Fixture {edition-Final Cut}.mkv".into()),
+            SqlArg::Timestamp(Utc::now()),
+        ],
+    )
+    .await;
+    rendered_hash(overlays.pass_title(TITLE).await);
+    assert_eq!(
+        store
+            .list_movie_version_files(&titles)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|file| file.media_file_id)
+            .collect::<Vec<_>>(),
+        ["file-1", "file-2"]
+    );
+    // Same statement as the store's: the asked-for titles' files are read
+    // first, never every movie of the catalogue.
+    let plan = SqlRuntime::fetch_all(
+        datastore.read_exec(),
+        "EXPLAIN QUERY PLAN SELECT mf.title_id, mf.id, mf.edition, mf.file_path
+           FROM media_files mf
+          CROSS JOIN titles t
+          WHERE mf.title_id IN ({})
+            AND t.id = mf.title_id
+            AND t.facet = 'movie'
+            AND EXISTS (SELECT 1 FROM media_files other
+                         WHERE other.title_id = mf.title_id AND other.id <> mf.id)
+          ORDER BY mf.title_id, mf.id",
+        &[SqlArg::Text(TITLE.into())],
+    )
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| row.text("detail").unwrap())
+    .collect::<Vec<_>>();
+    assert!(
+        plan.iter()
+            .any(|step| step.starts_with("SEARCH mf ") && step.contains("(title_id=?)"))
+            && plan
+                .iter()
+                .any(|step| step.starts_with("SEARCH t ") && step.contains("(id=?)")),
+        "{plan:?}"
+    );
+
+    let state = store.state_of(TITLE).await.unwrap();
+    let title = overlays.served_image(TITLE, "w250").await.unwrap().unwrap();
+    let plain = image(edition(&overlays, "", None).await);
+    let final_cut = image(edition(&overlays, "final_cut", None).await);
+    assert_eq!(image_content_type(&final_cut.bytes), Some("image/webp"));
+    assert_eq!(final_cut.content_type, "image/webp");
+    assert_ne!(plain.bytes, final_cut.bytes);
+    assert_ne!(final_cut.bytes, title.bytes);
+    assert_ne!(plain.etag, final_cut.etag);
+
+    // The same poster again, and a revalidation answered from its ETag.
+    let again = image(edition(&overlays, "final_cut", None).await);
+    assert_eq!(
+        (again.etag, again.bytes),
+        (final_cut.etag.clone(), final_cut.bytes)
+    );
+    assert!(matches!(
+        edition(&overlays, "final_cut", Some(&final_cut.etag)).await,
+        Some(PosterOverlayImageRead::Answered(etag)) if etag == final_cut.etag
+    ));
+    // Each size is its own image under the one ETag, and none is enlarged:
+    // the fixture's poster is 400x600.
+    for (variant, size) in [
+        ("w70", (70, 105)),
+        ("w250", (250, 375)),
+        ("original", (400, 600)),
+    ] {
+        let drawn = image(sized(&overlays, "final_cut", variant, None).await);
+        let picture = image::load_from_memory(&drawn.bytes).unwrap();
+        assert_eq!((picture.width(), picture.height()), size, "{variant}");
+        assert_eq!(drawn.etag, final_cut.etag, "{variant}");
+        assert!(!has_marker(&drawn.bytes), "{variant}");
+    }
+    // Requests for one poster at once share one drawing.
+    let (one, other) = tokio::join!(
+        sized(&overlays, "", "w70", None),
+        sized(&overlays, "", "w70", None)
+    );
+    assert_eq!(image(one).bytes, image(other).bytes);
+    // Nothing was recorded, and the title's own poster is untouched.
+    assert_eq!(store.state_of(TITLE).await.unwrap(), state);
+    assert_eq!(
+        overlays
+            .served_image(TITLE, "w250")
+            .await
+            .unwrap()
+            .unwrap()
+            .bytes,
+        title.bytes
+    );
+
+    // An edition's poster follows its own files alone.
+    exec(
+        &datastore,
+        "UPDATE media_files SET audio_codec = 'dts' WHERE id = 'file-2'",
+        vec![],
+    )
+    .await;
+    assert_ne!(
+        image(edition(&overlays, "final_cut", None).await).etag,
+        final_cut.etag
+    );
+    assert_eq!(image(edition(&overlays, "", None).await).etag, plain.etag);
+
+    // An edition the title does not have, and a library with overlays off,
+    // leave the title's poster to stand in.
+    assert!(edition(&overlays, "workprint", None).await.is_none());
+    store
+        .set_library_config(&library_switches(LIBRARY, false, false))
+        .await
+        .unwrap();
+    assert!(edition(&overlays, "final_cut", None).await.is_none());
+}
+
+/// An edition's poster is drawn only from what the title's own overlay was
+/// drawn from, so nothing newer is kept under its version, and nothing is
+/// drawn for a movie facet that is turned off. The title's poster stands in,
+/// and the next request tries again.
+#[tokio::test]
+async fn an_edition_poster_waits_for_the_titles_overlay_to_catch_up() {
+    async fn final_cut(
+        overlays: &AppPosterOverlayServices,
+        pass: OverlayPass,
+    ) -> Option<PosterOverlayImage> {
+        let read = overlays
+            .edition_image_or_answer(
+                TITLE,
+                "final_cut",
+                "w250",
+                None,
+                &mut |_: &str| None::<()>,
+                || async { Ok(pass) },
+            )
+            .await
+            .unwrap();
+        match read {
+            Some(PosterOverlayImageRead::Image(image)) => Some(image),
+            None => None,
+            other => panic!("expected an edition poster, got {other:?}"),
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let services = SqliteServices::new(dir.path().join("scryer.db").to_string_lossy())
+        .await
+        .expect("sqlite services");
+    let datastore = services.datastore();
+    seed(&datastore).await;
+    exec(
+        &datastore,
+        "INSERT INTO media_files (id, title_id, file_path, size_bytes, created_at,
+                                  video_width, video_height, audio_codec, audio_channels)
+         VALUES ('file-2', {}, {}, 1, {}, 1280, 720, 'aac', 2)",
+        vec![
+            SqlArg::Text(TITLE.into()),
+            SqlArg::Text("/movies/Fixture/Fixture {edition-Final Cut}.mkv".into()),
+            SqlArg::Timestamp(Utc::now()),
+        ],
+    )
+    .await;
+    let fetch = Arc::new(ScriptedFetch::default());
+    fetch.serve(poster(10));
+    let store = Arc::new(PosterOverlayStore::new(datastore.clone()));
+    let engine: Arc<dyn PosterOverlayEngine> =
+        Arc::new(OverlayEngine::new(dir.path(), fetch.clone()).unwrap());
+    let overlays = AppPosterOverlayServices::new(store.clone(), engine.clone());
+    store
+        .set_library_config(&library_switches(LIBRARY, true, false))
+        .await
+        .unwrap();
+    overlays.ensure_default_templates().await.unwrap();
+    rendered_hash(overlays.pass_title(TITLE).await);
+
+    // The Movie facet is turned off: nothing new is drawn.
+    let frozen = OverlayPass {
+        excluded_facets: vec!["movie".into()],
+        ..plain_pass()
+    };
+    assert!(final_cut(&overlays, frozen).await.is_none());
+
+    // A template edited since the title was drawn.
+    let shipped = store
+        .get_template(DEFAULT_POSTER_TEMPLATE_ID)
+        .await
+        .unwrap()
+        .expect("the default poster template is stored");
+    store
+        .save_template(&PosterOverlayTemplate {
+            svg: shipped.svg.replacen("</svg>", "<!-- edited --></svg>", 1),
+            ..shipped.clone()
+        })
+        .await
+        .unwrap();
+    assert!(final_cut(&overlays, plain_pass()).await.is_none());
+
+    // A date the title's overlay does not show yet.
+    store.save_template(&shipped).await.unwrap();
+    let now = Utc::now();
+    let dates = Arc::new(ScriptedDates::default());
+    dates
+        .dates
+        .lock()
+        .unwrap()
+        .insert(TITLE.into(), now + chrono::Duration::days(5));
+    let dated = dated_pass(&dates, now);
+    assert!(final_cut(&overlays, dated.clone()).await.is_none());
+
+    // An original that is not the one the title was drawn on.
+    let stored = engine.read_original(TITLE).await.unwrap().unwrap();
+    engine
+        .store_original(TITLE, poster(200))
+        .await
+        .expect("another original");
+    assert!(final_cut(&overlays, plain_pass()).await.is_none());
+    engine.remove_master(TITLE).await.unwrap();
+    assert!(final_cut(&overlays, plain_pass()).await.is_none());
+    engine.store_original(TITLE, poster(10)).await.unwrap();
+    assert_eq!(engine.read_original(TITLE).await.unwrap().unwrap(), stored);
+
+    // Back to what the title was drawn from: drawn, not remembered as absent.
+    let undated = final_cut(&overlays, plain_pass()).await.expect("drawn");
+
+    // The title catches up with its date, and the edition with it.
+    overlays
+        .process_titles_in(vec![TITLE.to_string()], &dated)
+        .await;
+    let counted = final_cut(&overlays, dated)
+        .await
+        .expect("drawn with a date");
+    assert_ne!(counted.etag, undated.etag);
+    assert_ne!(counted.bytes, undated.bytes);
 }
 
 /// A library that chooses no template draws the default poster template.

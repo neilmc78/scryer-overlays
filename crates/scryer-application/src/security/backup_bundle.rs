@@ -1147,6 +1147,16 @@ pub const BACKUP_TABLE_CATALOG: &[BackupTableCatalogEntry] = &[
         table: "arr_compat_ids",
         classification: BackupTableClassification::Export,
     },
+    // The files each domain event renamed or deleted, keyed by the event's
+    // sequence, so they travel with domain_events.
+    BackupTableCatalogEntry {
+        table: "domain_event_file_changes",
+        classification: BackupTableClassification::Export,
+    },
+    BackupTableCatalogEntry {
+        table: "domain_event_file_change_episodes",
+        classification: BackupTableClassification::Export,
+    },
     // Commands travel with the job runs they report, and keep their ids from
     // being issued again after a restore.
     BackupTableCatalogEntry {
@@ -1163,6 +1173,10 @@ pub const BACKUP_TABLE_CATALOG: &[BackupTableCatalogEntry] = &[
     },
     BackupTableCatalogEntry {
         table: "media_server_playback_items",
+        classification: BackupTableClassification::Export,
+    },
+    BackupTableCatalogEntry {
+        table: "media_server_title_versions",
         classification: BackupTableClassification::Export,
     },
     BackupTableCatalogEntry {
@@ -1782,6 +1796,13 @@ pub fn validate_restore_manifest_table_set(
                     "arr_compat_ids" | "arr_compat_commands" | "arr_compat_command_runs" => {
                         number < 384
                     }
+                    // A local addition (migration 9101): the bundle's version
+                    // names the upstream schema only, so it cannot tell whether
+                    // the bundle predates these tables. Any bundle may lack
+                    // them; history then shows file changes from the restore on.
+                    "domain_event_file_changes" | "domain_event_file_change_episodes" => true,
+                    // As above (migration 9102): the next full scan fills it.
+                    "media_server_title_versions" => true,
                     _ => false,
                 })
             })

@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
-use scryer_application::{AppError, AppResult, MediaServerConnectionRepository};
+use scryer_application::{
+    AppError, AppResult, MediaServerConnectionRepository, MediaServerTitleVersion,
+};
 use scryer_domain::{
     AppPermissionMask, LibraryPermissionMask, MediaServerConnection,
     MediaServerDefaultLibraryGrant, MediaServerPathMapping, MediaServerPlaybackEntityKind,
@@ -350,6 +352,107 @@ impl MediaServerConnectionRepository for MediaServerConnectionStore {
                     let diff = PlaybackRowsDiff::between(&stored, &items);
                     delete_playback_rows(tx, &connection_id, &diff.gone).await?;
                     upsert_playback_rows(tx, &connection_id, &diff.upserts).await
+                })
+            },
+        )
+        .await
+    }
+
+    async fn list_title_versions(
+        &self,
+        title_ids: &[String],
+    ) -> AppResult<Vec<MediaServerTitleVersion>> {
+        if title_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let limit = max_binds(&self.datastore.read_exec());
+        let (ids, per_statement) =
+            id_list_statements(title_ids, 1, 0, limit, PLAYBACK_ENTITY_ID_CHUNK);
+        let mut versions = Vec::new();
+        for chunk in ids.chunks(per_statement) {
+            let sql = format!(
+                "SELECT connection_id, title_id, provider_item_id, edition
+                   FROM media_server_title_versions
+                  WHERE title_id IN ({})",
+                vec!["{}"; chunk.len()].join(", ")
+            );
+            let args = chunk.iter().cloned().map(SqlArg::Text).collect::<Vec<_>>();
+            for row in SqlRuntime::fetch_all(self.datastore.read_exec(), &sql, &args).await? {
+                versions.push(row_to_title_version(&row)?);
+            }
+        }
+        versions.sort();
+        Ok(versions)
+    }
+
+    async fn replace_title_versions_for_connection(
+        &self,
+        connection_id: &str,
+        mut versions: Vec<MediaServerTitleVersion>,
+    ) -> AppResult<()> {
+        if versions
+            .iter()
+            .any(|version| version.connection_id != connection_id)
+        {
+            return Err(AppError::Validation(
+                "title version connection ID does not match replacement target".into(),
+            ));
+        }
+        versions.sort();
+        versions.dedup_by(|left, right| {
+            left.title_id == right.title_id && left.provider_item_id == right.provider_item_id
+        });
+        // A rescan that finds what is stored opens no write transaction.
+        let mut stored = SqlRuntime::fetch_all(
+            self.datastore.read_exec(),
+            "SELECT connection_id, title_id, provider_item_id, edition
+               FROM media_server_title_versions
+              WHERE connection_id = {}",
+            &[SqlArg::Text(connection_id.to_string())],
+        )
+        .await?
+        .iter()
+        .map(row_to_title_version)
+        .collect::<AppResult<Vec<_>>>()?;
+        stored.sort();
+        if stored == versions {
+            return Ok(());
+        }
+        let connection_id = connection_id.to_string();
+        SqlRuntime::run_in_transaction(
+            &self.datastore,
+            "replace_media_server_title_versions",
+            move |tx| {
+                let connection_id = connection_id.clone();
+                let versions = versions.clone();
+                Box::pin(async move {
+                    SqlRuntime::execute(
+                        SqlExec::Tx(tx),
+                        "DELETE FROM media_server_title_versions WHERE connection_id = {}",
+                        &[SqlArg::Text(connection_id)],
+                    )
+                    .await?;
+                    for chunk in versions.chunks(TITLE_VERSION_INSERT_ROWS) {
+                        let sql = format!(
+                            "INSERT INTO media_server_title_versions
+                                (connection_id, title_id, provider_item_id, edition)
+                             VALUES {}",
+                            vec!["({}, {}, {}, {})"; chunk.len()].join(", ")
+                        );
+                        let args = chunk
+                            .iter()
+                            .flat_map(|version| {
+                                [
+                                    SqlArg::Text(version.connection_id.clone()),
+                                    SqlArg::Text(version.title_id.clone()),
+                                    SqlArg::Text(version.provider_item_id.clone()),
+                                    SqlArg::OptText(version.edition.clone()),
+                                ]
+                            })
+                            .collect::<Vec<_>>();
+                        SqlRuntime::execute(SqlExec::Tx(tx), &sql, &args).await?;
+                    }
+                    Ok(())
                 })
             },
         )
@@ -782,6 +885,18 @@ fn playback_items_sql(on_connection: bool, predicate: &str) -> String {
           WHERE {connection}({predicate})
           ORDER BY entity_kind, entity_id, connection_id"
     )
+}
+
+/// Title versions written in one statement, four binds each.
+const TITLE_VERSION_INSERT_ROWS: usize = 200;
+
+fn row_to_title_version(row: &SqlRow) -> AppResult<MediaServerTitleVersion> {
+    Ok(MediaServerTitleVersion {
+        connection_id: row.text("connection_id")?,
+        title_id: row.text("title_id")?,
+        provider_item_id: row.text("provider_item_id")?,
+        edition: row.opt_text("edition")?,
+    })
 }
 
 fn row_to_playback_item(row: &SqlRow) -> AppResult<MediaServerPlaybackItem> {

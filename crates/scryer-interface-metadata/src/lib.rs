@@ -635,6 +635,8 @@ impl MetadataQueries {
                     display_name: link.display_name,
                     provider: MediaServerProviderValue::from_domain(link.provider),
                     href: link.href,
+                    edition_key: link.edition_key,
+                    edition_name: link.edition_name,
                 })
                 .collect();
             payloads.push(from_calendar_episode(
