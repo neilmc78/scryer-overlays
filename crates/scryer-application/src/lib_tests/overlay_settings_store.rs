@@ -1004,6 +1004,10 @@ impl PosterOverlayEngine for UnusedOverlayEngine {
         unimplemented!("no poster is rendered")
     }
 
+    async fn render_variant(&self, request: PosterOverlayVariantRequest) -> AppResult<Vec<u8>> {
+        unimplemented!("no poster is rendered")
+    }
+
     async fn compose_push(&self, request: PushComposeRequest) -> AppResult<PushPixels> {
         unimplemented!("no poster is rendered")
     }

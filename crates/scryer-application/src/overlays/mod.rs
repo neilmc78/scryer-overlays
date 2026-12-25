@@ -78,9 +78,10 @@ pub use ports::{
     PosterOverlayPlexClient, PosterOverlayPreviewPoster, PosterOverlayPreviewRequest,
     PosterOverlayRenderRequest, PosterOverlayRendered, PosterOverlayRepository,
     PosterOverlaySettings, PosterOverlayState, PosterOverlayStatusCounts, PosterOverlayTemplate,
-    PosterOverlayThumbnailRequest, PosterOverlayVariant, PosterPushConnection,
-    PosterPushConnectionCounts, PosterPushState, PushComposeRequest, PushComposeSource, PushPixels,
-    StoredOriginal, StoredTemplateDrawing, poster_source_identity, poster_source_identity_is_of,
+    PosterOverlayThumbnailRequest, PosterOverlayVariant, PosterOverlayVariantRequest,
+    PosterPushConnection, PosterPushConnectionCounts, PosterPushState, PushComposeRequest,
+    PushComposeSource, PushPixels, StoredOriginal, StoredTemplateDrawing, poster_source_identity,
+    poster_source_identity_is_of,
 };
 pub use push::PosterPushCounts;
 pub use push_format::{

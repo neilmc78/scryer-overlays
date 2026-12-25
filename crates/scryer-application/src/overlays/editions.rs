@@ -2,32 +2,43 @@
 //! edition, and the overlaid poster of each.
 //!
 //! An edition's poster is the title's own overlay drawn from that edition's
-//! files alone, as a Plex version's pushed poster is. It is drawn when a
-//! client first asks for it and kept in a small memory cache, never on disk:
-//! few movies have several editions, and no pass, purge or restore has to
-//! know about these copies.
+//! files alone, as a Plex version's pushed poster is. Each size is drawn when
+//! a client first asks for it, while the request waits, and kept in a small
+//! memory cache, never on disk: few movies have several editions, and no
+//! pass, purge or restore has to know about these copies.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use scryer_domain::User;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, Semaphore};
 
 use super::fields::{
     OverlayMediaFacts, change_key_countdown, edition_token, input_hash, push_change_key,
     source_digest, template_version,
 };
 use super::ports::{
-    PosterOverlayInputs, PosterOverlayRenderRequest, PosterOverlayState, PosterOverlayVariant,
+    PosterOverlayInputs, PosterOverlayState, PosterOverlayVariant, PosterOverlayVariantRequest,
 };
+use super::push_format::image_content_type;
 use super::service::{
     AppPosterOverlayServices, OverlayPass, PageInputs, PosterOverlayImage, PosterOverlayImageRead,
 };
-use crate::{AppResult, AppUseCase};
+use crate::{AppError, AppResult, AppUseCase};
 
-/// Edition posters kept drawn, each about a quarter of a megabyte with its
-/// smaller sizes. The one asked for longest ago goes first.
-const MAX_CACHED_EDITION_POSTERS: usize = 64;
+/// Bytes of drawn edition posters kept: about a thousand at the size a grid
+/// shows. The one asked for longest ago goes first. The memory is taken as
+/// posters are drawn and held until they are replaced, so that a library
+/// view opened again draws nothing.
+const MAX_CACHED_EDITION_POSTER_BYTES: usize = 32 * 1024 * 1024;
+
+/// What a poster not drawn yet counts for, so that entries nothing was drawn
+/// for are bounded too: a little over what the size a grid shows takes.
+const UNDRAWN_EDITION_POSTER_BYTES: usize = 48 * 1024;
+
+/// Edition posters read and drawn at once. Each holds its title's original,
+/// so a request past them waits before it reads one.
+const EDITION_DRAWS_IN_FLIGHT: usize = 4;
 
 /// One file of a movie that has several.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,35 +139,117 @@ fn edition_version(
     ))
 }
 
-/// One edition's drawn poster in every size the image routes serve.
-pub(super) struct EditionPoster {
-    version: String,
-    variants: HashMap<&'static str, Vec<u8>>,
+/// One size of one edition's drawn poster.
+struct EditionPoster {
+    bytes: Vec<u8>,
+    content_type: &'static str,
 }
 
 type EditionPosterCell = Arc<OnceCell<EditionPoster>>;
 
-/// Drawn edition posters by title and version, oldest use first. Requests
-/// for one poster at once share a cell, so it is drawn once.
+/// Drawn edition posters by title, version and size, bounded by the bytes
+/// they hold. Requests for one poster at once share a cell, so it is drawn
+/// once.
+pub(crate) struct EditionPosterCache {
+    held: Mutex<HeldPosters>,
+    draws: Semaphore,
+}
+
+impl Default for EditionPosterCache {
+    fn default() -> Self {
+        Self {
+            held: Mutex::default(),
+            draws: Semaphore::new(EDITION_DRAWS_IN_FLIGHT),
+        }
+    }
+}
+
 #[derive(Default)]
-pub(crate) struct EditionPosterCache(Mutex<VecDeque<(String, EditionPosterCell)>>);
+struct HeldPosters {
+    posters: HashMap<Arc<str>, HeldPoster>,
+    /// Keys by when they were last asked for.
+    order: BTreeMap<u64, Arc<str>>,
+    /// The latest use.
+    clock: u64,
+    bytes: usize,
+}
+
+struct HeldPoster {
+    cell: EditionPosterCell,
+    used: u64,
+    bytes: usize,
+}
+
+impl HeldPosters {
+    /// Drop the posters asked for longest ago until the rest fit, keeping
+    /// the latest.
+    fn trim(&mut self) {
+        while self.bytes > MAX_CACHED_EDITION_POSTER_BYTES && self.order.len() > 1 {
+            let Some((_, key)) = self.order.pop_first() else {
+                return;
+            };
+            if let Some(dropped) = self.posters.remove(&key) {
+                self.bytes = self.bytes.saturating_sub(dropped.bytes);
+            }
+        }
+    }
+}
 
 impl EditionPosterCache {
-    fn cell(&self, key: String) -> EditionPosterCell {
-        let mut entries = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let cell = match entries.iter().position(|(held, _)| *held == key) {
-            Some(index) => entries.remove(index).map(|(_, cell)| cell),
-            None => None,
+    fn held(&self) -> std::sync::MutexGuard<'_, HeldPosters> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The cell of the poster `key` names, now the latest asked for.
+    fn cell(&self, key: &str) -> EditionPosterCell {
+        let mut held = self.held();
+        let held = &mut *held;
+        held.clock += 1;
+        if let Some(poster) = held.posters.get_mut(key) {
+            if let Some(key) = held.order.remove(&poster.used) {
+                held.order.insert(held.clock, key);
+            }
+            poster.used = held.clock;
+            return poster.cell.clone();
         }
-        .unwrap_or_default();
-        entries.push_back((key, cell.clone()));
-        while entries.len() > MAX_CACHED_EDITION_POSTERS {
-            entries.pop_front();
-        }
+        let key: Arc<str> = key.into();
+        let cell = EditionPosterCell::default();
+        held.order.insert(held.clock, key.clone());
+        held.posters.insert(
+            key,
+            HeldPoster {
+                cell: cell.clone(),
+                used: held.clock,
+                bytes: UNDRAWN_EDITION_POSTER_BYTES,
+            },
+        );
+        held.bytes += UNDRAWN_EDITION_POSTER_BYTES;
+        held.trim();
         cell
+    }
+
+    /// Count the poster `key` names as the `bytes` it was drawn to.
+    fn drawn(&self, key: &str, bytes: usize) {
+        let mut held = self.held();
+        let held = &mut *held;
+        if let Some(poster) = held.posters.get_mut(key) {
+            held.bytes = held.bytes.saturating_sub(poster.bytes) + bytes;
+            poster.bytes = bytes;
+            held.trim();
+        }
+    }
+}
+
+/// Why an edition's poster was not drawn. Neither is remembered.
+enum NotDrawn {
+    /// The title's own poster stands in.
+    TitleStandsIn,
+    Failed(AppError),
+}
+
+impl From<AppError> for NotDrawn {
+    fn from(error: AppError) -> Self {
+        Self::Failed(error)
     }
 }
 
@@ -211,58 +304,79 @@ impl AppPosterOverlayServices {
             return Ok(Some(PosterOverlayImageRead::Answered(answer)));
         }
 
-        let cell = self.edition_posters.cell(format!("{title_id}:{version}"));
-        let poster = match cell.get() {
-            Some(poster) => poster,
-            None => {
-                let pass = pass().await?;
-                if pass.excluded_facets.iter().any(|facet| facet == "movie") {
-                    return Ok(None);
-                }
-                let Some(original) = self
-                    .engine
-                    .read_original(title_id)
-                    .await?
-                    .filter(|bytes| !self.engine.has_marker(bytes))
-                else {
-                    return Ok(None);
-                };
-                let page = self.read_page(&title_ids, &pass).await?;
-                let Some((template_svg, countdown_svg, values)) =
-                    self.edition_drawing(&page, title_id, edition, &pass, &original, &version)
-                else {
-                    return Ok(None);
-                };
-                cell.get_or_try_init(|| async {
-                    let rendered = self
-                        .engine
-                        .render(PosterOverlayRenderRequest {
-                            original,
-                            template_svg,
-                            countdown_svg,
-                            values,
-                            keep_push_base: false,
-                        })
-                        .await?;
-                    Ok::<_, crate::AppError>(EditionPoster {
-                        version,
-                        variants: rendered
-                            .variants
-                            .into_iter()
-                            .map(|(variant, bytes)| (variant.file_stem(), bytes))
-                            .collect(),
-                    })
-                })
-                .await?
-            }
-        };
-        Ok(poster.variants.get(variant.file_stem()).map(|bytes| {
-            PosterOverlayImageRead::Image(PosterOverlayImage {
-                bytes: bytes.clone(),
-                content_type: crate::ImageFormat::Avif.content_type(),
-                etag: etag(&poster.version),
+        let key = format!("{title_id}:{version}:{}", variant.file_stem());
+        let cell = self.edition_posters.cell(&key);
+        let drawn = cell
+            .get_or_try_init(|| async {
+                let poster = self
+                    .draw_edition(title_id, edition, variant, &version, pass)
+                    .await?;
+                self.edition_posters.drawn(&key, poster.bytes.len());
+                Ok(poster)
             })
-        }))
+            .await;
+        match drawn {
+            Ok(poster) => Ok(Some(PosterOverlayImageRead::Image(PosterOverlayImage {
+                bytes: poster.bytes.clone(),
+                content_type: poster.content_type,
+                etag: etag(&version),
+            }))),
+            Err(NotDrawn::TitleStandsIn) => Ok(None),
+            Err(NotDrawn::Failed(error)) => Err(error),
+        }
+    }
+
+    /// Draw one size of the poster `version` names. At most
+    /// [`EDITION_DRAWS_IN_FLIGHT`] are read and drawn at once.
+    async fn draw_edition<F, Fut>(
+        &self,
+        title_id: &str,
+        edition: &str,
+        variant: PosterOverlayVariant,
+        version: &str,
+        pass: F,
+    ) -> Result<EditionPoster, NotDrawn>
+    where
+        F: FnOnce() -> Fut + Send,
+        Fut: std::future::Future<Output = AppResult<OverlayPass>> + Send,
+    {
+        let _slot = self
+            .edition_posters
+            .draws
+            .acquire()
+            .await
+            .map_err(|error| AppError::Repository(format!("edition poster: {error}")))?;
+        let pass = pass().await?;
+        if pass.excluded_facets.iter().any(|facet| facet == "movie") {
+            return Err(NotDrawn::TitleStandsIn);
+        }
+        let original = self
+            .engine
+            .read_original(title_id)
+            .await?
+            .filter(|bytes| !self.engine.has_marker(bytes))
+            .ok_or(NotDrawn::TitleStandsIn)?;
+        let page = self.read_page(&[title_id.to_string()], &pass).await?;
+        let (template_svg, countdown_svg, values) = self
+            .edition_drawing(&page, title_id, edition, &pass, &original, version)
+            .ok_or(NotDrawn::TitleStandsIn)?;
+        let bytes = self
+            .engine
+            .render_variant(PosterOverlayVariantRequest {
+                original,
+                template_svg,
+                countdown_svg,
+                values,
+                variant,
+            })
+            .await?;
+        let content_type = image_content_type(&bytes).ok_or_else(|| {
+            AppError::Repository("an edition poster is in no known image format".into())
+        })?;
+        Ok(EditionPoster {
+            bytes,
+            content_type,
+        })
     }
 
     /// The template, countdown and values an edition's poster is drawn with.
@@ -379,27 +493,50 @@ mod tests {
     }
 
     #[test]
-    fn drawn_posters_are_shared_and_the_least_recently_asked_for_goes_first() {
+    fn a_grid_of_posters_is_held_and_the_least_recently_asked_for_goes_first() {
+        const DRAWN: usize = 40 * 1024;
         let cache = EditionPosterCache::default();
-        let first = cache.cell("first".into());
-        assert!(Arc::ptr_eq(&first, &cache.cell("first".into())));
-        for index in 0..MAX_CACHED_EDITION_POSTERS - 1 {
-            cache.cell(format!("other-{index}"));
+        let draw = |key: &str| {
+            let cell = cache.cell(key);
+            cache.drawn(key, DRAWN);
+            cell
+        };
+        let first = draw("first");
+        assert!(Arc::ptr_eq(&first, &cache.cell("first")));
+        // Many screens of cards, asked for twice, are drawn once each.
+        let grid: Vec<_> = (0..500).map(|index| draw(&format!("{index}"))).collect();
+        for (index, cell) in grid.iter().enumerate() {
+            assert!(Arc::ptr_eq(cell, &cache.cell(&format!("{index}"))));
         }
-        // Asked for again, so it outlives the next one in.
-        assert!(Arc::ptr_eq(&first, &cache.cell("first".into())));
-        let other = cache.cell("other-1".into());
-        cache.cell("one more".into());
-        assert!(Arc::ptr_eq(&first, &cache.cell("first".into())));
-        assert!(Arc::ptr_eq(&other, &cache.cell("other-1".into())));
-        assert_eq!(cache.0.lock().unwrap().len(), MAX_CACHED_EDITION_POSTERS);
-        assert!(
-            !cache
-                .0
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|(key, _)| key == "other-0")
+
+        // Asked for again, `first` outlives what was asked for before it.
+        assert!(Arc::ptr_eq(&first, &cache.cell("first")));
+        for index in 0..MAX_CACHED_EDITION_POSTER_BYTES / DRAWN - 1 {
+            draw(&format!("other-{index}"));
+        }
+        assert!(Arc::ptr_eq(&first, &cache.cell("first")));
+        let held = cache.held();
+        assert!(!held.posters.contains_key("499"));
+        assert!(held.bytes <= MAX_CACHED_EDITION_POSTER_BYTES);
+        assert_eq!(held.posters.len(), held.order.len());
+        assert_eq!(held.bytes, held.posters.len() * DRAWN);
+    }
+
+    #[test]
+    fn posters_never_drawn_are_bounded_too() {
+        let cache = EditionPosterCache::default();
+        for index in 0..5_000 {
+            cache.cell(&format!("{index}"));
+        }
+        assert_eq!(
+            cache.held().posters.len(),
+            MAX_CACHED_EDITION_POSTER_BYTES / UNDRAWN_EDITION_POSTER_BYTES
         );
+        // One larger than all the room there is stays until another comes.
+        cache.drawn("4999", MAX_CACHED_EDITION_POSTER_BYTES + 1);
+        assert_eq!(cache.held().posters.len(), 1);
+        cache.cell("next");
+        assert_eq!(cache.held().posters.len(), 1);
+        assert!(cache.held().posters.contains_key("next"));
     }
 }
