@@ -7,8 +7,8 @@ use super::*;
 
 use crate::{
     ExternalIdentityVerifier, JellyfinServerUser, MediaServerCatalogItem,
-    MediaServerCatalogItemKind, MediaServerConnectionRepository, PlexServerDiscovery,
-    PlexServerUser, VerifiedExternalIdentity,
+    MediaServerCatalogItemKind, MediaServerConnectionRepository, MediaServerTitleVersion,
+    PlexServerDiscovery, PlexServerUser, VerifiedExternalIdentity,
 };
 use scryer_domain::{
     MediaServerConnection, MediaServerPlaybackEntityKind, MediaServerPlaybackItem,
@@ -23,8 +23,11 @@ const SERIES_ITEM: &str = "srv-series";
 struct StoredMappings {
     connections: Vec<MediaServerConnection>,
     items: std::sync::Mutex<Vec<MediaServerPlaybackItem>>,
+    versions: std::sync::Mutex<Vec<MediaServerTitleVersion>>,
     /// Batched mapping reads a caller made.
     entity_reads: std::sync::atomic::AtomicUsize,
+    /// Reads of the movies' separate items a caller made.
+    version_reads: std::sync::atomic::AtomicUsize,
 }
 
 impl StoredMappings {
@@ -114,6 +117,33 @@ impl MediaServerConnectionRepository for StoredMappings {
         let mut stored = self.items.lock().expect("items");
         stored.retain(|item| item.connection_id != connection_id);
         stored.extend(items);
+        Ok(())
+    }
+
+    async fn list_title_versions(
+        &self,
+        title_ids: &[String],
+    ) -> AppResult<Vec<MediaServerTitleVersion>> {
+        self.version_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(self
+            .versions
+            .lock()
+            .expect("versions")
+            .iter()
+            .filter(|version| title_ids.contains(&version.title_id))
+            .cloned()
+            .collect())
+    }
+
+    async fn replace_title_versions_for_connection(
+        &self,
+        connection_id: &str,
+        versions: Vec<MediaServerTitleVersion>,
+    ) -> AppResult<()> {
+        let mut stored = self.versions.lock().expect("versions");
+        stored.retain(|version| version.connection_id != connection_id);
+        stored.extend(versions);
         Ok(())
     }
 
@@ -269,6 +299,7 @@ fn series_item() -> MediaServerCatalogItem {
         season_number: None,
         episode_number: None,
         episode_number_end: None,
+        edition: None,
     }
 }
 
@@ -287,11 +318,13 @@ fn episode_item(
         season_number: Some(season),
         episode_number: Some(number),
         episode_number_end: None,
+        edition: None,
     }
 }
 
 struct Fixture {
     app: AppUseCase,
+    user: User,
     connection: MediaServerConnection,
     mappings: Arc<StoredMappings>,
     server: Arc<CatalogServer>,
@@ -315,7 +348,7 @@ async fn fixture_with_overlays(
         ..Default::default()
     });
     let server = Arc::new(CatalogServer::default());
-    let (app, _user, titles) = bootstrap_with_title_repo();
+    let (app, user, titles) = bootstrap_with_title_repo();
     let app = app.with_test_overrides({
         let shows = shows.clone();
         let mappings = mappings.clone();
@@ -342,6 +375,7 @@ async fn fixture_with_overlays(
     ]);
     Fixture {
         app,
+        user,
         connection,
         mappings,
         server,
@@ -912,4 +946,190 @@ async fn an_incremental_scan_reads_its_titles_and_stored_series_items_once_each(
     // The episode of the second series maps under this connection's series
     // item, not the other connection's.
     assert!(stored(&fixture.mappings).contains(&row("episode", "ep-h-1-1", "srv2-ep-1-1")));
+}
+
+const MOVIE_ID: &str = "title-lighthouse";
+
+fn movie_item(provider_item_id: &str, edition: Option<&str>) -> MediaServerCatalogItem {
+    MediaServerCatalogItem {
+        kind: MediaServerCatalogItemKind::Movie,
+        provider_item_id: provider_item_id.to_string(),
+        external_ids: vec![ExternalId::new("tmdb", "78")],
+        edition: edition.map(str::to_string),
+        ..series_item()
+    }
+}
+
+async fn seed_movie(fixture: &Fixture) {
+    let mut movie = make_due_hydration_title(MOVIE_ID, MediaFacet::Movie, 202);
+    movie.external_ids = vec![ExternalId::new("tmdb", "78")];
+    fixture
+        .app
+        .services
+        .catalog
+        .titles
+        .create_or_get_existing(movie)
+        .await
+        .expect("seed movie");
+}
+
+#[tokio::test]
+async fn a_movie_kept_as_an_item_per_edition_has_versions_until_one_item_is_left() {
+    let fixture = fixture(MediaServerProvider::Plex).await;
+    seed_movie(&fixture).await;
+    let scan = async |items: Vec<MediaServerCatalogItem>| {
+        fixture.server.serve(items);
+        fixture
+            .app
+            .refresh_media_server_playback_mappings_for_connection(&fixture.connection)
+            .await
+            .expect("full scan");
+    };
+    let versions = || {
+        fixture
+            .mappings
+            .versions
+            .lock()
+            .expect("versions")
+            .iter()
+            .map(|version| {
+                assert_eq!(version.connection_id, CONNECTION_ID);
+                assert_eq!(version.title_id, MOVIE_ID);
+                (version.provider_item_id.clone(), version.edition.clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    let both = vec![
+        ("11".to_string(), Some("Final Cut".to_string())),
+        ("12".to_string(), None),
+    ];
+
+    // Neither edition is ever the movie's one item.
+    scan(vec![
+        movie_item("11", Some("Final Cut")),
+        movie_item("12", None),
+    ])
+    .await;
+    assert_eq!(versions(), both);
+    assert!(stored(&fixture.mappings).is_empty());
+
+    // An incremental scan that sees one of them leaves the versions alone.
+    fixture
+        .server
+        .serve(vec![movie_item("11", Some("Final Cut"))]);
+    fixture
+        .app
+        .refresh_media_server_playback_mappings_incremental_for_connection(
+            &fixture.connection,
+            &[(MediaServerPlaybackEntityKind::Title, MOVIE_ID.to_string())],
+        )
+        .await
+        .expect("incremental scan");
+    assert_eq!(versions(), both);
+
+    // The full scan after it corrects whatever item that one matched.
+    scan(vec![
+        movie_item("11", Some("Final Cut")),
+        movie_item("12", None),
+    ])
+    .await;
+    assert_eq!(versions(), both);
+    assert!(stored(&fixture.mappings).is_empty());
+
+    // With one item left the movie is matched to it like any other.
+    scan(vec![movie_item("12", None)]).await;
+    assert!(versions().is_empty());
+    assert_eq!(
+        stored(&fixture.mappings),
+        vec![row("title", MOVIE_ID, "12")]
+    );
+}
+
+#[tokio::test]
+async fn only_a_title_shown_by_itself_reads_and_links_its_versions() {
+    let fixture = fixture(MediaServerProvider::Plex).await;
+    seed_movie(&fixture).await;
+    fixture.server.serve(vec![
+        movie_item("11", Some("Final Cut")),
+        movie_item("12", None),
+    ]);
+    fixture
+        .app
+        .refresh_media_server_playback_mappings_for_connection(&fixture.connection)
+        .await
+        .expect("full scan");
+    let account = scryer_domain::UserExternalAccount {
+        id: "link-1".to_string(),
+        user_id: fixture.user.id.clone(),
+        provider: scryer_domain::ExternalAccountProvider::Plex,
+        connection_id: CONNECTION_ID.to_string(),
+        external_user_id: Some("viewer".to_string()),
+        username: "viewer".to_string(),
+        display_name: None,
+        avatar_url: None,
+        status: scryer_domain::ExternalAccountStatus::Active,
+        verified_at: Some(Utc::now()),
+        last_login_at: None,
+        created_at: Utc::now(),
+        updated_at: Utc::now(),
+    };
+    let app = fixture.app.clone().with_test_overrides(move |services| {
+        services.with_external_account_store(Arc::new(
+            super::media_server_signals::StubExternalAccounts {
+                accounts: vec![account],
+            },
+        ))
+    });
+    let version_reads = || {
+        fixture
+            .mappings
+            .version_reads
+            .load(std::sync::atomic::Ordering::SeqCst)
+    };
+
+    // The calendar's batched read offers single items only.
+    let title = (MediaServerPlaybackEntityKind::Title, MOVIE_ID.to_string());
+    let batched = app
+        .media_server_playback_links_for_authorized_entities(
+            &fixture.user,
+            &[
+                title,
+                (MediaServerPlaybackEntityKind::Episode, "ep-1-1".to_string()),
+            ],
+        )
+        .await
+        .expect("batched links");
+    assert!(batched.is_empty());
+    app.media_server_playback_links(
+        &fixture.user,
+        MediaServerPlaybackEntityKind::Episode,
+        "ep-1-1",
+    )
+    .await
+    .expect("episode links");
+    assert_eq!(version_reads(), 0);
+
+    let links = app
+        .media_server_playback_links(
+            &fixture.user,
+            MediaServerPlaybackEntityKind::Title,
+            MOVIE_ID,
+        )
+        .await
+        .expect("title links");
+    assert_eq!(
+        links
+            .iter()
+            .map(|link| (
+                link.edition_key.as_deref(),
+                link.edition_name.as_deref(),
+                link.href.rsplit("%2F").next().expect("item id"),
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (Some(""), None, "12"),
+            (Some("final_cut"), Some("Final Cut"), "11"),
+        ]
+    );
+    assert_eq!(version_reads(), 1);
 }

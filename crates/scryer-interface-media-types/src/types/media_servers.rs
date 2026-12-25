@@ -17,6 +17,12 @@ pub struct MediaServerPlaybackLinkPayload {
     pub provider: MediaServerProviderValue,
     /// Browser URL for the exact provider media item.
     pub href: String,
+    /// Set when the server keeps an item per edition of the movie: the `key`
+    /// of the title's edition this link opens, empty for the item that names
+    /// no edition.
+    pub edition_key: Option<String>,
+    /// Name of the edition this link opens, or null when it names none.
+    pub edition_name: Option<String>,
 }
 
 #[derive(SimpleObject, Clone)]

@@ -122,6 +122,14 @@ impl MediaServerConnectionRepository for TestMediaServerConnectionRepository {
             .collect())
     }
 
+    async fn list_title_versions(
+        &self,
+        _title_ids: &[String],
+    ) -> AppResult<Vec<crate::MediaServerTitleVersion>> {
+        self.playback_entity_reads.fetch_add(1, Ordering::SeqCst);
+        Ok(Vec::new())
+    }
+
     async fn upsert_playback_items_for_connection(
         &self,
         connection_id: &str,
@@ -809,10 +817,16 @@ async fn playback_links_for_a_caller_with_no_linked_account_read_no_mappings() {
     let links = app
         .media_server_playback_links_for_authorized_entities(
             &actor,
-            &[(
-                MediaServerPlaybackEntityKind::Episode,
-                "episode-emberfall-1".to_string(),
-            )],
+            &[
+                (
+                    MediaServerPlaybackEntityKind::Episode,
+                    "episode-emberfall-1".to_string(),
+                ),
+                (
+                    MediaServerPlaybackEntityKind::Title,
+                    "movie-emberfall".to_string(),
+                ),
+            ],
         )
         .await
         .expect("playback links should load");

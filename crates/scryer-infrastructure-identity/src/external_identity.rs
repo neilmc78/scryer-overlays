@@ -1899,7 +1899,22 @@ fn plex_catalog_item(value: &Value) -> Option<MediaServerCatalogItem> {
             .and_then(Value::as_i64)
             .map(|value| value as i32),
         episode_number_end: None,
+        edition: (kind == MediaServerCatalogItemKind::Movie)
+            .then(|| plex_movie_edition(value))
+            .flatten(),
     })
+}
+
+/// The edition Plex shows for a movie, else the one its file's
+/// `{edition-Name}` tag names, which Plex reads editions from.
+fn plex_movie_edition(value: &Value) -> Option<String> {
+    json_value_string(value.get("editionTitle"))
+        .map(|edition| edition.trim().to_string())
+        .filter(|edition| !edition.is_empty())
+        .or_else(|| {
+            let file = value.pointer("/Media/0/Part/0/file")?.as_str()?;
+            scryer_application::overlays::edition_from_file_name(file)
+        })
 }
 
 fn plex_provider_ids(value: Option<&Value>) -> Vec<ExternalId> {
@@ -2037,6 +2052,26 @@ mod tests {
         assert_eq!(item.season_provider_item_id.as_deref(), Some("season-3"));
         assert_eq!(item.season_number, Some(2));
         assert_eq!(item.episode_number, Some(4));
+    }
+
+    #[test]
+    fn plex_movie_names_its_edition() {
+        let edition = |movie: Value| plex_catalog_item(&movie).expect("movie").edition;
+        let file = "/movies/Blade Runner {edition-Workprint}.mkv";
+        assert_eq!(
+            edition(json!({
+                "type": "movie", "ratingKey": "1", "editionTitle": " Final Cut ",
+                "Media": [{"Part": [{"file": file}]}]
+            })),
+            Some("Final Cut".to_string())
+        );
+        assert_eq!(
+            edition(json!({
+                "type": "movie", "ratingKey": "2", "Media": [{"Part": [{"file": file}]}]
+            })),
+            Some("Workprint".to_string())
+        );
+        assert_eq!(edition(json!({"type": "movie", "ratingKey": "3"})), None);
     }
 
     #[test]
@@ -2181,6 +2216,77 @@ mod tests {
         assert_eq!(
             entries.last().and_then(|item| item.get("ratingKey")),
             Some(&json!("500"))
+        );
+    }
+
+    #[tokio::test]
+    async fn plex_catalog_scan_keeps_the_edition_of_each_movie_item() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/resources"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(format!(
+                r#"<MediaContainer><Device clientIdentifier="machine-1"><Connection uri="{}" /></Device></MediaContainer>"#,
+                server.uri()
+            )))
+            .mount(&server)
+            .await;
+        let respond = async |route: &str, container: Value| {
+            Mock::given(method("GET"))
+                .and(path(route))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(json!({ "MediaContainer": container })),
+                )
+                .mount(&server)
+                .await;
+        };
+        respond(
+            "/library/sections",
+            json!({ "Directory": [{ "type": "movie", "key": "1" }] }),
+        )
+        .await;
+        let guids = json!([{ "id": "tmdb://78" }]);
+        respond(
+            "/library/sections/1/all",
+            json!({ "totalSize": 4, "Metadata": [
+                { "type": "movie", "ratingKey": "11", "Guid": guids,
+                  "editionTitle": "Final Cut" },
+                { "type": "movie", "ratingKey": "12", "Guid": guids,
+                  "Media": [{ "Part": [{ "file": "/movies/Film {edition-Workprint}.mkv" }] }] },
+                { "type": "movie", "ratingKey": "13", "Guid": guids },
+                // Listed without ids, so read again by itself.
+                { "type": "movie", "ratingKey": "14", "editionTitle": "Theatrical" },
+            ] }),
+        )
+        .await;
+        respond(
+            "/library/metadata/14",
+            json!({ "Metadata": [{ "type": "movie", "ratingKey": "14", "Guid": guids,
+                "editionTitle": "Theatrical" }] }),
+        )
+        .await;
+
+        let catalog = scan_plex_catalog(
+            &verifier_with_plex(Url::parse(&server.uri()).expect("mock URL")),
+            "machine-1",
+            "token",
+            false,
+            CatalogScanLimits::STANDARD,
+        )
+        .await
+        .expect("scan");
+
+        assert_eq!(
+            catalog
+                .iter()
+                .map(|item| (item.provider_item_id.as_str(), item.edition.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                ("11", Some("Final Cut")),
+                ("12", Some("Workprint")),
+                ("13", None),
+                ("14", Some("Theatrical")),
+            ]
         );
     }
 

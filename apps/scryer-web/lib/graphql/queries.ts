@@ -671,6 +671,8 @@ const MOVIE_SIDE_PANEL_TITLE_FIELDS = `
       displayName
       provider
       href
+      editionKey
+      editionName
     }
     externalIds {
       source

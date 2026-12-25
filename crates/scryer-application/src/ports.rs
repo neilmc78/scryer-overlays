@@ -5854,6 +5854,23 @@ pub trait MediaServerConnectionRepository: Send + Sync {
         connection_id: &str,
         items: Vec<scryer_domain::MediaServerPlaybackItem>,
     ) -> AppResult<()>;
+    /// Every connection's separate items of each movie in `title_ids`, in one
+    /// batched read. The default keeps none.
+    async fn list_title_versions(
+        &self,
+        _title_ids: &[String],
+    ) -> AppResult<Vec<MediaServerTitleVersion>> {
+        Ok(Vec::new())
+    }
+    /// Atomically replace the separate movie items of one connection, after a
+    /// successful full catalog scan. The default keeps none.
+    async fn replace_title_versions_for_connection(
+        &self,
+        _connection_id: &str,
+        _versions: Vec<MediaServerTitleVersion>,
+    ) -> AppResult<()> {
+        Ok(())
+    }
     async fn compare_and_set_emby_base_url(
         &self,
         _connection_id: &str,
@@ -6095,6 +6112,23 @@ pub struct MediaServerCatalogItem {
     pub season_number: Option<i32>,
     pub episode_number: Option<i32>,
     pub episode_number_end: Option<i32>,
+    /// The edition a movie item is, when the provider keeps an item per
+    /// edition and names it.
+    pub edition: Option<String>,
+}
+
+/// One of the separate items a media server keeps for a movie, such as the
+/// one Plex shows for each edition.
+///
+/// They share the movie's external ids, so none is the movie's
+/// [`scryer_domain::MediaServerPlaybackItem`]. They are only for linking to:
+/// nothing that decides on a title by its server item may read them.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MediaServerTitleVersion {
+    pub connection_id: String,
+    pub title_id: String,
+    pub provider_item_id: String,
+    pub edition: Option<String>,
 }
 
 #[async_trait]

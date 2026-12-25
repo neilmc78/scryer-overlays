@@ -20985,6 +20985,16 @@ type MediaServerPlaybackLinkPayload {
 	Browser URL for the exact provider media item.
 	"""
 	href: String!
+	"""
+	Set when the server keeps an item per edition of the movie: the `key`
+	of the title's edition this link opens, empty for the item that names
+	no edition.
+	"""
+	editionKey: String
+	"""
+	Name of the edition this link opens, or null when it names none.
+	"""
+	editionName: String
 }
 
 """

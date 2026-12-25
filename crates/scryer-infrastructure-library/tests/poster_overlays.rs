@@ -676,18 +676,26 @@ impl PosterOverlayDeletionDates for ScriptedDates {
 /// edition's files, without recording or storing anything for it.
 #[tokio::test]
 async fn each_edition_of_a_movie_serves_its_own_poster() {
+    async fn sized(
+        overlays: &AppPosterOverlayServices,
+        key: &str,
+        variant: &str,
+        revalidated: Option<&str>,
+    ) -> Option<PosterOverlayImageRead<String>> {
+        let mut answer = |etag: &str| (Some(etag) == revalidated).then(|| etag.to_string());
+        overlays
+            .edition_image_or_answer(TITLE, key, variant, None, &mut answer, || async {
+                Ok(plain_pass())
+            })
+            .await
+            .unwrap()
+    }
     async fn edition(
         overlays: &AppPosterOverlayServices,
         key: &str,
         revalidated: Option<&str>,
     ) -> Option<PosterOverlayImageRead<String>> {
-        let mut answer = |etag: &str| (Some(etag) == revalidated).then(|| etag.to_string());
-        overlays
-            .edition_image_or_answer(TITLE, key, "w250", None, &mut answer, || async {
-                Ok(plain_pass())
-            })
-            .await
-            .unwrap()
+        sized(overlays, key, "w250", revalidated).await
     }
     fn image(read: Option<PosterOverlayImageRead<String>>) -> PosterOverlayImage {
         match read {
@@ -782,7 +790,8 @@ async fn each_edition_of_a_movie_serves_its_own_poster() {
     let title = overlays.served_image(TITLE, "w250").await.unwrap().unwrap();
     let plain = image(edition(&overlays, "", None).await);
     let final_cut = image(edition(&overlays, "final_cut", None).await);
-    assert_eq!(image_content_type(&final_cut.bytes), Some("image/avif"));
+    assert_eq!(image_content_type(&final_cut.bytes), Some("image/webp"));
+    assert_eq!(final_cut.content_type, "image/webp");
     assert_ne!(plain.bytes, final_cut.bytes);
     assert_ne!(final_cut.bytes, title.bytes);
     assert_ne!(plain.etag, final_cut.etag);
@@ -797,6 +806,25 @@ async fn each_edition_of_a_movie_serves_its_own_poster() {
         edition(&overlays, "final_cut", Some(&final_cut.etag)).await,
         Some(PosterOverlayImageRead::Answered(etag)) if etag == final_cut.etag
     ));
+    // Each size is its own image under the one ETag, and none is enlarged:
+    // the fixture's poster is 400x600.
+    for (variant, size) in [
+        ("w70", (70, 105)),
+        ("w250", (250, 375)),
+        ("original", (400, 600)),
+    ] {
+        let drawn = image(sized(&overlays, "final_cut", variant, None).await);
+        let picture = image::load_from_memory(&drawn.bytes).unwrap();
+        assert_eq!((picture.width(), picture.height()), size, "{variant}");
+        assert_eq!(drawn.etag, final_cut.etag, "{variant}");
+        assert!(!has_marker(&drawn.bytes), "{variant}");
+    }
+    // Requests for one poster at once share one drawing.
+    let (one, other) = tokio::join!(
+        sized(&overlays, "", "w70", None),
+        sized(&overlays, "", "w70", None)
+    );
+    assert_eq!(image(one).bytes, image(other).bytes);
     // Nothing was recorded, and the title's own poster is untouched.
     assert_eq!(store.state_of(TITLE).await.unwrap(), state);
     assert_eq!(

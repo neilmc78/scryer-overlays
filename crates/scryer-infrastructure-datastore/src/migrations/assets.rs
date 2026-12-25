@@ -730,7 +730,7 @@ mod tests {
             .map(|migration| migration.version)
             .filter(|version| *version >= LOCAL_MIGRATION_FLOOR)
             .collect::<Vec<_>>();
-        assert_eq!(local, vec![9101]);
+        assert_eq!(local, vec![9101, 9102]);
     }
 
     #[test]

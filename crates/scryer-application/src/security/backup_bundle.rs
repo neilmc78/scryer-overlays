@@ -1176,6 +1176,10 @@ pub const BACKUP_TABLE_CATALOG: &[BackupTableCatalogEntry] = &[
         classification: BackupTableClassification::Export,
     },
     BackupTableCatalogEntry {
+        table: "media_server_title_versions",
+        classification: BackupTableClassification::Export,
+    },
+    BackupTableCatalogEntry {
         table: "media_server_default_library_grants",
         classification: BackupTableClassification::Export,
     },
@@ -1797,6 +1801,8 @@ pub fn validate_restore_manifest_table_set(
                     // the bundle predates these tables. Any bundle may lack
                     // them; history then shows file changes from the restore on.
                     "domain_event_file_changes" | "domain_event_file_change_episodes" => true,
+                    // As above (migration 9102): the next full scan fills it.
+                    "media_server_title_versions" => true,
                     _ => false,
                 })
             })
