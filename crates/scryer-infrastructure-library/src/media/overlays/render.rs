@@ -26,7 +26,8 @@ use super::template;
 use crate::media::images::encode_policy::{
     COLLECTION_LOGO_PNG_COMPRESSION, OVERLAY_MASTER_AVIF_QUALITY, OVERLAY_MASTER_AVIF_SPEED,
     POSTER_AVIF_QUALITY, POSTER_AVIF_SPEED, PUSHED_PNG_COMPRESSION, PUSHED_WEBP_CHROMA,
-    PUSHED_WEBP_QUALITY, TEMPLATE_PREVIEW_WEBP_CHROMA, TEMPLATE_PREVIEW_WEBP_QUALITY,
+    PUSHED_WEBP_QUALITY, REQUEST_POSTER_WEBP_CHROMA, REQUEST_POSTER_WEBP_QUALITY,
+    TEMPLATE_PREVIEW_WEBP_CHROMA, TEMPLATE_PREVIEW_WEBP_QUALITY,
 };
 use crate::media::images::pixels::{self, artwork_error, load_premultiplied};
 use crate::media::images::sniff::{ImageFormat, sniff};
@@ -204,6 +205,40 @@ impl OverlayRenderer {
             output_hash,
             push_base,
         })
+    }
+
+    /// One size of an overlaid poster for a request that waits on it, as a
+    /// lossy WebP at [`REQUEST_POSTER_WEBP_QUALITY`] with no marker; never
+    /// stored. The original is shrunk to that size first and the template
+    /// drawn at it, so only the decode costs what the full size does. A
+    /// template is laid out in its own units, so its text fits as it does
+    /// at full size.
+    pub fn render_variant(
+        &self,
+        original: &[u8],
+        template_svg: &str,
+        countdown_svg: &str,
+        values: &BTreeMap<&'static str, String>,
+        variant: PosterOverlayVariant,
+    ) -> AppResult<Vec<u8>> {
+        let (_, original) = pixels::load(original)?;
+        let (full_width, full_height) = (original.width(), original.height());
+        let width = variant
+            .width()
+            .map_or(full_width, |width| width.min(full_width));
+        let height = artwork::scaled_height(full_width, full_height, width);
+        let mut canvas = Canvas::from_image(resized(original, width, height)?)?;
+        self.draw(&mut canvas.pixmap, template_svg, countdown_svg, values)?;
+        let image = canvas.into_image()?;
+        webp::encode_webp_lossy(
+            image.as_bytes(),
+            width,
+            height,
+            REQUEST_POSTER_WEBP_QUALITY,
+            REQUEST_POSTER_WEBP_CHROMA,
+            None,
+        )
+        .map_err(artwork_error)
     }
 
     /// A title poster to push, fitted within the portrait push bounds

@@ -718,6 +718,65 @@ fn render_hashes_the_composed_pixels() {
     );
 }
 
+/// One size drawn for a request looks like the full poster shrunk to it,
+/// fitted text and countdown included. It runs here off the artwork pool,
+/// where an AVIF encode is refused.
+#[test]
+fn a_variant_drawn_for_a_request_matches_the_full_poster_shrunk() {
+    // One flat colour, so that every difference is the overlay's.
+    let bare = image::RgbaImage::from_pixel(1000, 1500, image::Rgba([90, 120, 150, 255]));
+    let mut original = Cursor::new(Vec::new());
+    bare.write_to(&mut original, ImageFormat::Png).unwrap();
+    let original = original.into_inner();
+    let svg = template(
+        r##"<rect width="60" height="20" fill="#0b0d12"/><text x="30" y="0" text-anchor="middle" font-size="60" fill="#fff" data-scryer-fit="4 2 52 16">DIRECTOR'S CUT</text>"##,
+    );
+    let difference = |image: &image::RgbaImage, other: &Rgba8| {
+        let bytes = image.as_raw().iter().zip(other.as_bytes());
+        let total: u64 = bytes.map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+        total as f64 / image.as_raw().len() as f64
+    };
+    let renderer = OverlayRenderer::new();
+    for (svg, values) in [
+        (svg.as_str(), countdown_values("3")),
+        (POSTER_SHIPPED_TEMPLATE, sample_fields()),
+    ] {
+        let full = renderer
+            .compose(&original, svg, COUNTDOWN_TEMPLATE, &values)
+            .unwrap();
+        for (variant, size) in [
+            (PosterOverlayVariant::Full, (1000, 1500)),
+            (PosterOverlayVariant::W250, (250, 375)),
+            (PosterOverlayVariant::W70, (70, 105)),
+        ] {
+            let drawn = renderer
+                .render_variant(&original, svg, COUNTDOWN_TEMPLATE, &values, variant)
+                .unwrap();
+            assert!(is_lossy_webp(&drawn));
+            assert!(!has_marker(&drawn), "never stored");
+            let drawn = webp_pixels(&drawn);
+            assert_eq!((drawn.width(), drawn.height()), size);
+            let shrunk = artwork::resize(full.view(), size.0, size.1).unwrap();
+            // Far closer to it than the poster with nothing drawn on it is.
+            let bare = artwork_resized(&bare, size.0, size.1);
+            let (drawn, bare) = (difference(&drawn, &shrunk), difference(&bare, &shrunk));
+            assert!(drawn * 3.0 < bare, "{variant:?}: {drawn} and {bare}");
+        }
+    }
+
+    // A poster narrower than the size asked for is not enlarged.
+    let small = renderer
+        .render_variant(
+            &poster(ImageFormat::Png, 200, 300),
+            POSTER_SHIPPED_TEMPLATE,
+            COUNTDOWN_TEMPLATE,
+            &sample_fields(),
+            PosterOverlayVariant::W250,
+        )
+        .unwrap();
+    assert_eq!(webp_pixels(&small).dimensions(), (200, 300));
+}
+
 #[test]
 fn text_renders_from_the_embedded_font() {
     // A template that is only text: if no font resolved, nothing is drawn

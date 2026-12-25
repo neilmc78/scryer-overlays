@@ -1079,6 +1079,16 @@ pub struct PosterOverlayRenderRequest {
     pub keep_push_base: bool,
 }
 
+/// One size of an overlaid poster, drawn while a request waits for it.
+#[derive(Clone, Debug)]
+pub struct PosterOverlayVariantRequest {
+    pub original: Vec<u8>,
+    pub template_svg: String,
+    pub countdown_svg: Arc<str>,
+    pub values: std::collections::BTreeMap<&'static str, String>,
+    pub variant: PosterOverlayVariant,
+}
+
 #[derive(Clone, Debug)]
 pub struct PosterOverlayRendered {
     /// AVIF bytes for every variant the UI serves.
@@ -1442,6 +1452,9 @@ pub trait PosterOverlayEngine: Send + Sync {
     /// copies the UI serves.
     async fn render(&self, request: PosterOverlayRenderRequest)
     -> AppResult<PosterOverlayRendered>;
+    /// CPU work off the artwork pool, for a request: one size of an overlaid
+    /// poster as a lossy WebP without the overlay marker. Never stored.
+    async fn render_variant(&self, request: PosterOverlayVariantRequest) -> AppResult<Vec<u8>>;
     /// CPU work on the artwork pool: a title poster to push, composed once
     /// and fitted within the portrait push bounds. Never written to disk.
     async fn compose_push(&self, request: PushComposeRequest) -> AppResult<PushPixels>;

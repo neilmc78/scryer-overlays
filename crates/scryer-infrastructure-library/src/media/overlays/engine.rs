@@ -54,8 +54,8 @@ use scryer_application::overlays::{
     CollectionPosterRequest, ItemArtworkKind, ItemBadgeRenderRequest, MAX_COLLECTION_LOGO_BYTES,
     OverlayFields, OverlayTemplateShape, PosterCountdownStyle, PosterOverlayEngine,
     PosterOverlayPreviewRequest, PosterOverlayRenderRequest, PosterOverlayRendered,
-    PosterOverlayThumbnailRequest, PosterOverlayVariant, PushComposeRequest, PushImageFormat,
-    PushPixels, StoredOriginal,
+    PosterOverlayThumbnailRequest, PosterOverlayVariant, PosterOverlayVariantRequest,
+    PushComposeRequest, PushImageFormat, PushPixels, StoredOriginal,
 };
 use scryer_application::{AppError, AppResult};
 
@@ -112,7 +112,7 @@ pub struct OverlayEngine {
     swept: tokio::sync::OnceCell<()>,
 }
 
-/// Images drawn for requests at once: dated posters and previews. Each is
+/// Images drawn for requests at once: edition posters and previews. Each is
 /// one decode, one draw and one WebP or PNG encode on one thread, so this
 /// bounds their threads and memory as the overlay pass bounds its renders.
 /// Never more than the host's cores: see [`request_render_slots`].
@@ -526,6 +526,19 @@ impl PosterOverlayEngine for OverlayEngine {
                 &request.countdown_svg,
                 &request.values,
                 request.keep_push_base,
+            )
+        })
+        .await
+    }
+
+    async fn render_variant(&self, request: PosterOverlayVariantRequest) -> AppResult<Vec<u8>> {
+        self.on_request("overlay variant", move |renderer| {
+            renderer.render_variant(
+                &request.original,
+                &request.template_svg,
+                &request.countdown_svg,
+                &request.values,
+                request.variant,
             )
         })
         .await
